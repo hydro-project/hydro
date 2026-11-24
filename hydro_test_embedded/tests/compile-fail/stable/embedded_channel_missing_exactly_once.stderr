@@ -8,8 +8,8 @@ error[E0277]: `hydro_test_embedded::echo_network_embedded::echo_receiver::incomi
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ does not promise `ExactlyOnce`
    |
    = note: add `.exactly_once(manual_proof!(/** why nothing is delivered twice */))` to its `Promises`
-help: the trait `RetriesPromisedBy<hydro_lang::live_collections::stream::AtLeastOnce, hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages>` is not implemented for `hydro_lang::live_collections::stream::ExactlyOnce`
-      but trait `RetriesPromisedBy<hydro_lang::live_collections::stream::ExactlyOnce, hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages>` is implemented for it
+help: the trait `RetriesPromisedBy<hydro_lang::live_collections::stream::AtLeastOnce, messages>` is not implemented for `hydro_lang::live_collections::stream::ExactlyOnce`
+      but trait `RetriesPromisedBy<hydro_lang::live_collections::stream::ExactlyOnce, messages>` is implemented for it
   --> $WORKSPACE/hydro_lang/src/compile/embedded_runtime.rs
    |
    | impl<End> RetriesPromisedBy<ExactlyOnce, End> for ExactlyOnce {}
@@ -19,8 +19,9 @@ help: the trait `RetriesPromisedBy<hydro_lang::live_collections::stream::AtLeast
 note: required by a bound in `EmbeddedNetworkInputChannel::<C, S>::new`
   --> $WORKSPACE/hydro_lang/src/compile/embedded_runtime.rs
    |
+   | impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkInputChannel<C, S> {
+...
    |     pub fn new<Tr, Ser, O, R>(
-   |            --- required by a bound in this associated function
 ...
    |         C: ConfiguredAs<Tr, Ser> + SatisfiedBy<O, R>,
    |                                    ^^^^^^^^^^^^^^^^^ required by this bound in `EmbeddedNetworkInputChannel::<C, S>::new`

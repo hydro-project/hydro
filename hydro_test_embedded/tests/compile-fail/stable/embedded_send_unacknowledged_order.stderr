@@ -8,8 +8,8 @@ error[E0277]: `hydro_test_embedded::weak_stream_channel::weak_stream_sender::out
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ does not acknowledge `NoOrder`
    |
    = note: add `.no_order()` to its `Acknowledgements`
-help: the trait `OrderAcknowledgedBy<hydro_lang::live_collections::stream::TotalOrder, hydro_test_embedded::weak_stream_channel::weak_stream_sender::outgoing::messages>` is not implemented for `hydro_lang::live_collections::stream::NoOrder`
-      but trait `OrderAcknowledgedBy<hydro_lang::live_collections::stream::NoOrder, hydro_test_embedded::weak_stream_channel::weak_stream_sender::outgoing::messages>` is implemented for it
+help: the trait `OrderAcknowledgedBy<hydro_lang::live_collections::stream::TotalOrder, messages>` is not implemented for `hydro_lang::live_collections::stream::NoOrder`
+      but trait `OrderAcknowledgedBy<hydro_lang::live_collections::stream::NoOrder, messages>` is implemented for it
   --> $WORKSPACE/hydro_lang/src/compile/embedded_runtime.rs
    |
    | impl<End> OrderAcknowledgedBy<NoOrder, End> for NoOrder {}
@@ -19,8 +19,9 @@ help: the trait `OrderAcknowledgedBy<hydro_lang::live_collections::stream::Total
 note: required by a bound in `EmbeddedNetworkOutputChannel::<C, S>::new`
   --> $WORKSPACE/hydro_lang/src/compile/embedded_runtime.rs
    |
+   | impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkOutputChannel<C, S> {
+...
    |     pub fn new<Tr, Ser, O, R>(
-   |            --- required by a bound in this associated function
 ...
    |         C: ConfiguredAs<Tr, Ser> + AcknowledgedBy<O, R>,
    |                                    ^^^^^^^^^^^^^^^^^^^^ required by this bound in `EmbeddedNetworkOutputChannel::<C, S>::new`
