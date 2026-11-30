@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = 
 {
-  "lastUpdate": 1795955952353,
+  "lastUpdate": 1796049015094,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -327414,6 +327414,208 @@ window.BENCHMARK_DATA =
             "name": "raft_bench",
             "value": 1380921.6,
             "range": "± 104512.13",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Aanand Kainth",
+            "username": "akainth015",
+            "email": "aakainth@amazon.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "37e1ef53ba5ab8e03600f011bf36262552d02edc",
+          "message": "feat(hydro_lang): add `use::clone` style to `sliced!` for bounded singletons (#3268)\n\nReading a top-level **bounded** `Singleton` / `Optional` (e.g. a\nconfiguration value fixed when the flow is built) inside `sliced!`\ncurrently requires `use::snapshot(x, nondet!(...))`, even though a\nbounded collection has a single immutable value and every slice observes\nthe same value.\n\n### API\n`use::clone(x)` takes no `nondet!` guard:\n\n- accepts `Singleton<T, L, B>` / `Optional<T, L, B>` with `B: IsBounded`\nand `T: Clone`;\n- the slice is what `clone_into_tick` produces on the slice's tick:\n`Singleton<T, Tick<L::DropConsistency>, Bounded>` (or `Optional<..>`),\nso it works with `cross_singleton`, `by_ref()`, etc.;\n- unbounded collections fail to compile (new compile-fail test); use\n`use::snapshot` for those.\n\n```rust\nlet scaled = sliced! {\n    let batch = use::batch(requests, nondet!(/** ... */));\n    let scale = use::clone(scale);\n\n    let scale_ref = scale.by_ref();\n    batch.map(q!(|x| x * *scale_ref))\n};\n```\n\nIt goes through the normal `use::style(...)` path (`style::clone` +\n`Cloned` wrapper + `Slicable` impls). The wrapper is `Cloned` rather\nthan `Clone` because the macro glob-imports the styles into the body,\nwhere a `Clone` struct would shadow the trait. Docs: rustdoc, the\n`sliced!` macro docs, and a new section in the slices reference page\nwith a tested example.\n\n### Simulator\nNo new IR metadata or hooks. Since #3270, snapshot ingress is lazy and\nsnapshot hooks never trigger a tick, so `use::clone` on a bounded\n`Singleton` goes through the regular `SingletonHook` and adds no\nexplored executions. A test checks that a flow using `use::clone`\nexplores exactly as many instances as the same flow without it (8).\n\nThe one simulator change: snapshots of bounded `Optional`s were a\n`todo!()`. Production already lowers them exactly like singletons (`->\nsnapshot()`), so the simulator now routes `Optional { bound: Bounded }`\nthrough `SingletonHook` too, which releases an empty snapshot (null)\nuntil a value exists. Unbounded optionals are still unsupported.\n\n### Known limitations\n- The value is cloned into every tick, so `T: Clone` is required.\nAvoiding the clone needs snapshots of singleton-like collections to\nreturn a reference (#2415); a `use::reference` style that doesn't rely\non `Arc` is planned as a follow-up.\n- Only top-level `Singleton` / `Optional` are supported (no keyed\nsingletons or atomic locations).\n- The nightly `.stderr` for the new compile-fail test was generated with\nan older local nightly (2026-10-08); CI's nightly may need it\nregenerated.",
+          "timestamp": "2026-11-29T00:11:09Z",
+          "url": "https://github.com/hydro-project/hydro/commit/37e1ef53ba5ab8e03600f011bf36262552d02edc"
+        },
+        "date": 1796049015040,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 272707,
+            "range": "± 1968",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 5726087,
+            "range": "± 91885",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 5999610,
+            "range": "± 198439",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 9357,
+            "range": "± 122",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 7412973,
+            "range": "± 124531",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 829698,
+            "range": "± 27330",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 887617,
+            "range": "± 14510",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 38631385,
+            "range": "± 1784531",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 5728042,
+            "range": "± 51872",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 37110275,
+            "range": "± 339351",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 5726186,
+            "range": "± 24923",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 6001082,
+            "range": "± 33012",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 31447733,
+            "range": "± 532555",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 5581,
+            "range": "± 74",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 19033,
+            "range": "± 77",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 5575,
+            "range": "± 45",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 5659,
+            "range": "± 23",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 325409,
+            "range": "± 1878",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 46273,
+            "range": "± 188",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 35306,
+            "range": "± 827",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 14112,
+            "range": "± 137",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 5593,
+            "range": "± 35",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 836,
+            "range": "± 12",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 60676,
+            "range": "± 1194",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 74750,
+            "range": "± 302",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 5684,
+            "range": "± 11",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 13156,
+            "range": "± 80",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 22722,
+            "range": "± 295",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 4457,
+            "range": "± 53",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 300940,
+            "range": "± 1989.57",
             "unit": "ops/s"
           }
         ]
