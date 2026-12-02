@@ -844,4 +844,72 @@ mod tests {
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].1, "PING");
     }
+
+    // --- issue #3232: a long-lived graph owned by a struct, with a nameable type ---
+    // The embedder keeps the generated graph in a struct next to the callbacks it drives,
+    // creates it lazily, and polls it from a method. No `unsafe`, no `'static` casts, no
+    // bespoke one-method trait: `Dfir::into_erased()` yields the nameable `DfirErased<M>`.
+    #[tokio::test]
+    async fn test_long_lived_graph_in_struct_issue_3232() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use dfir_rs::scheduled::context::DfirErased;
+
+        struct Node {
+            /// Shared with the output callback captured inside the graph.
+            received: Rc<
+                RefCell<
+                    Vec<(
+                        hydro_lang::location::MemberId<hydro_test::embedded::self_id::Members, u32>,
+                        String,
+                    )>,
+                >,
+            >,
+            /// Created lazily; the metrics typestate is `()` since no sidecar is configured.
+            graph: Option<DfirErased<()>>,
+        }
+
+        impl Node {
+            fn new() -> Self {
+                Self {
+                    received: Rc::default(),
+                    graph: None,
+                }
+            }
+
+            fn poll(&mut self) {
+                let received = Rc::clone(&self.received);
+                let graph = self.graph.get_or_insert_with(|| {
+                    let outputs = crate::self_id::self_id_member::EmbeddedOutputs {
+                        output: EmbeddedOutputChannel::new(
+                            // `'static` callback: owns an `Rc`, borrows nothing from `Node`.
+                            move |tagged| received.borrow_mut().push(tagged),
+                            Acknowledgements::new(),
+                        ),
+                    };
+                    crate::self_id::self_id_member(
+                        7u32,
+                        crate::self_id::self_id_member::EmbeddedInputs {
+                            input: in_memory(stream::iter(vec!["hello".to_owned()])),
+                        },
+                        outputs,
+                    )
+                    .into_erased()
+                });
+                graph.run_available_sync();
+            }
+        }
+
+        // The graph outlives the stack frame that created it.
+        let mut node = Node::new();
+        node.poll();
+        let node = Box::new(node);
+        let node: Box<dyn std::any::Any> = node; // `'static` required here.
+        let node = node.downcast::<Node>().unwrap();
+        let received = node.received.borrow();
+        assert_eq!(received.len(), 1);
+        assert_eq!(received[0].0.get_raw_id(), 7);
+        assert_eq!(received[0].1, "hello");
+    }
 }
