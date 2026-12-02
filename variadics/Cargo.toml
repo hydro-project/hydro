@@ -17,7 +17,7 @@ all-features = true
 [features]
 default = ["std"]
 std = ["alloc"]
-alloc = ["hashbrown/alloc"]
+alloc = []
 
 [dependencies]
 sealed = "0.6.0"
