@@ -87,7 +87,7 @@ use std::task::{Poll, ready};
 
 use bytes::Bytes;
 use colored::Colorize;
-use dfir_rs::scheduled::context::DfirErased;
+use dfir_rs::scheduled::context::DfirErasedAsync;
 use dfir_rs::util::unsync::mpsc::{Receiver as UnsyncReceiver, Sender as UnsyncSender};
 use futures::StreamExt;
 use libloading::Library;
@@ -809,8 +809,8 @@ type SimLoaded<'a> = libloading::Symbol<
         panic_handler: super::panic_guard::PanicHandler,
         retry_budget: RetryBudget,
     ) -> (
-        Vec<(LocationId, Option<u32>, DfirErased<()>)>,
-        Vec<(LocationId, Option<u32>, DfirErased<()>)>,
+        Vec<(LocationId, Option<u32>, DfirErasedAsync<()>)>,
+        Vec<(LocationId, Option<u32>, DfirErasedAsync<()>)>,
         Hooks,
         ObservationHooks,
         InlineHooks,
@@ -1173,8 +1173,8 @@ impl CompiledSim {
 
 // This must be a tuple because it is referenced from generated code in `graph.rs`.
 type DylibResult = (
-    Vec<(LocationId, Option<u32>, DfirErased<()>)>,
-    Vec<(LocationId, Option<u32>, DfirErased<()>)>,
+    Vec<(LocationId, Option<u32>, DfirErasedAsync<()>)>,
+    Vec<(LocationId, Option<u32>, DfirErasedAsync<()>)>,
     Hooks,
     ObservationHooks,
     InlineHooks,
@@ -2334,7 +2334,7 @@ struct SimTick {
     /// The cluster member ID, if the tick lives on a cluster.
     cluster_id: Option<u32>,
     /// The tick DFIR, executed once per tick.
-    dfir: DfirErased<()>,
+    dfir: DfirErasedAsync<()>,
     /// Hooks (e.g. from `batch`) resolved *before* the tick runs, deciding what data to
     /// release into it.
     hooks: Vec<Box<dyn TickInputHook>>,
@@ -2435,7 +2435,7 @@ impl SimObservation {
 struct LaunchedSim<W: std::io::Write> {
     /// Top-level async DFIRs, one per process/cluster member. These run continuously and
     /// produce data that feeds into ticks and observations.
-    async_dfirs: Vec<(LocationId, Option<u32>, DfirErased<()>)>,
+    async_dfirs: Vec<(LocationId, Option<u32>, DfirErasedAsync<()>)>,
     /// Ticks whose parent async DFIR has made progress, so they may be ready to run.
     /// The scheduler further filters these by checking whether their hooks have pending decisions.
     possibly_ready_ticks: Vec<SimTick>,

@@ -1,4 +1,4 @@
-//! `DfirErased::run_available_sync` must not allocate per tick.
+//! `DfirErasedSync::run_available_sync` must not allocate per tick.
 //!
 //! The async path of a type-erased tick closure has to box its future (an erased future has nowhere
 //! else to live across `.await` points), but the sync path pins and polls the future on the
@@ -10,7 +10,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dfir_rs::dfir_syntax;
-use dfir_rs::scheduled::context::DfirErased;
+use dfir_rs::scheduled::context::DfirErasedSync;
 
 struct Counting;
 
@@ -40,7 +40,7 @@ fn erased_run_available_sync_does_not_allocate() {
     let df = dfir_syntax! {
         source_iter(0..0u32) -> for_each(|x| { std::hint::black_box(x); });
     };
-    let mut df: DfirErased = df.into_erased();
+    let mut df: DfirErasedSync = df.into_erased_sync();
 
     // Warm up: first tick may initialize operator state.
     df.run_available_sync();
@@ -54,7 +54,7 @@ fn erased_run_available_sync_does_not_allocate() {
     assert_eq!(
         after - before,
         0,
-        "DfirErased::run_available_sync allocated {} times over 1000 runs",
+        "DfirErasedSync::run_available_sync allocated {} times over 1000 runs",
         after - before
     );
 }

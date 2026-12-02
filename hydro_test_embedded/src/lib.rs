@@ -848,13 +848,13 @@ mod tests {
     // --- issue #3232: a long-lived graph owned by a struct, with a nameable type ---
     // The embedder keeps the generated graph in a struct next to the callbacks it drives,
     // creates it lazily, and polls it from a method. No `unsafe`, no `'static` casts, no
-    // bespoke one-method trait: `Dfir::into_erased()` yields the nameable `DfirErased<M>`.
+    // bespoke one-method trait: `Dfir::into_erased_sync()` yields the nameable `DfirErasedSync<M>`.
     #[tokio::test]
     async fn test_long_lived_graph_in_struct_issue_3232() {
         use std::cell::RefCell;
         use std::rc::Rc;
 
-        use dfir_rs::scheduled::context::DfirErased;
+        use dfir_rs::scheduled::context::DfirErasedSync;
 
         struct Node {
             /// Shared with the output callback captured inside the graph.
@@ -867,7 +867,7 @@ mod tests {
                 >,
             >,
             /// Created lazily; the metrics typestate is `()` since no sidecar is configured.
-            graph: Option<DfirErased<()>>,
+            graph: Option<DfirErasedSync<()>>,
         }
 
         impl Node {
@@ -895,7 +895,7 @@ mod tests {
                         },
                         outputs,
                     )
-                    .into_erased()
+                    .into_erased_sync()
                 });
                 graph.run_available_sync();
             }

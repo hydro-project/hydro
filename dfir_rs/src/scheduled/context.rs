@@ -193,20 +193,22 @@ impl<M: MetricsState> Context<M> {
 /// - Rust's async closure machinery handles the complex state machine (suspend/resume across
 ///   `.await` points) that would be very difficult to replicate in a generated struct
 ///
-/// The `Tick` type parameter is bounded by [`TickClosure`] (not `AsyncFnMut` directly) to
-/// support type erasure via [`TickClosureErased`] / [`DfirErased`] for heterogeneous
-/// collections (e.g., the sim runtime storing multiple locations in a `Vec`). The concrete
+/// The `Tick` type parameter is bounded by [`TickClosureMetrics`] (not `AsyncFnMut` directly) so
+/// that the runners can be split by what the closure supports ([`TickClosureSync`] /
+/// [`TickClosureAsync`]) and to support type erasure ([`TickClosureErasedSync`],
+/// [`TickClosureErasedAsync`], [`TickClosureErased`]) for storing graphs of different concrete
+/// types in one place (a struct field, or the sim runtime's `Vec` of locations). The concrete
 /// (non-erased) path used by trybuild and embedded has zero overhead.
 ///
 /// # Metrics
 ///
 /// Whether this `Dfir` tracks runtime metrics is determined statically by
-/// [`TickClosure::Metrics`] (see [`MetricsState`]). The [`Self::metrics`] and
+/// [`TickClosureMetrics::Metrics`] (see [`MetricsState`]). The [`Self::metrics`] and
 /// [`Self::metrics_intervals`] accessors only exist when `Tick::Metrics = DfirMetrics`. When
 /// returning a `Dfir` from a function via `impl TickClosure`, use
 /// `Dfir<impl TickClosure<Metrics = DfirMetrics>>` if callers need to access the metrics.
-pub struct Dfir<Tick: TickClosure> {
-    /// Async closure which runs a single tick when called.
+pub struct Dfir<Tick: TickClosureMetrics> {
+    /// Closure which runs a single tick when called.
     tick_closure: Tick,
     /// Coordinates waking between [`Context`] (inside the tick closure) and [`Dfir`]
     /// (the external runner). Shared via `Arc` between both. Implements [`Wake`].
@@ -224,48 +226,78 @@ pub struct Dfir<Tick: TickClosure> {
     diagnostics: Option<Vec<Diagnostic<SerdeSpan>>>,
 }
 
-/// Trait for tick closures — abstracts over both concrete async closures (wrapped in
-/// [`TickClosureFn`]) and type-erased boxed versions ([`TickClosureErased`]).
-///
-/// The `&mut Context` parameter is owned by [`Dfir`] and lent to the
-/// closure each tick, avoiding shared-ownership overhead for the context.
-///
-/// The [`Self::Metrics`] associated type carries the [`MetricsState`] typestate of the context the
+/// Base trait of the tick closure traits: names the [`MetricsState`] typestate of the context the
 /// closure expects, so that [`Dfir<Tick>`] can be parameterized by the closure alone.
-pub trait TickClosure {
+///
+/// The tick closure traits form a small hierarchy:
+///
+/// - [`TickClosureSync`]: can run a tick synchronously ([`Dfir::run_tick_sync`],
+///   [`Dfir::run_available_sync`]).
+/// - [`TickClosureAsync`]: can run a tick as a future ([`Dfir::run_tick`],
+///   [`Dfir::run_available`], [`Dfir::run`]).
+/// - [`TickClosure`]: both. Implemented automatically for any type implementing the two above.
+///
+/// Concrete closures ([`TickClosureFn`]) implement all three. The type-erased wrappers implement
+/// only what their vtable carries, so that erasing a graph for one kind of runner does not
+/// instantiate the code for the other: [`TickClosureErasedSync`] is `Sync`-only,
+/// [`TickClosureErasedAsync`] is `Async`-only, and [`TickClosureErased`] is both.
+pub trait TickClosureMetrics {
     /// Whether the context passed to this closure tracks metrics. See [`MetricsState`].
     type Metrics: MetricsState;
+}
 
+/// A tick closure that can run a tick synchronously. See [`TickClosureMetrics`] for the hierarchy.
+///
+/// The `&mut Context` parameter is owned by [`Dfir`] and lent to the closure each tick, avoiding
+/// shared-ownership overhead for the context.
+pub trait TickClosureSync: TickClosureMetrics {
+    /// Run one tick to completion synchronously. Returns `true` if any subgraph received input
+    /// data.
+    ///
+    /// For closures that are async underneath (e.g. [`TickClosureFn`]), this polls the tick's
+    /// future exactly once on the stack and panics if it yields.
+    #[doc(hidden)]
+    fn call_tick_sync(&mut self, ctx: &mut Context<Self::Metrics>) -> bool;
+}
+
+/// A tick closure that can run a tick as a future. See [`TickClosureMetrics`] for the hierarchy.
+///
+/// The `&mut Context` parameter is owned by [`Dfir`] and lent to the closure each tick, avoiding
+/// shared-ownership overhead for the context.
+pub trait TickClosureAsync: TickClosureMetrics {
     /// Call the tick closure. Returns `true` if any subgraph received input data.
     #[doc(hidden)]
     fn call_tick<'a>(
         &'a mut self,
         ctx: &'a mut Context<Self::Metrics>,
     ) -> impl Future<Output = bool> + 'a;
+}
 
-    /// Call the tick closure synchronously, polling its future exactly once on the stack.
-    ///
-    /// Panics if the tick yields (async suspension). This is the hot path for
-    /// [`Dfir::run_tick_sync`] / [`Dfir::run_available_sync`]: the future never leaves this stack
-    /// frame, so unlike [`Self::call_tick`] it needs no heap allocation even when the closure type
-    /// is erased (see [`TickClosureErased`], which overrides this to forward to the concrete
-    /// implementation through its vtable).
-    #[doc(hidden)]
-    fn call_tick_sync(&mut self, ctx: &mut Context<Self::Metrics>) -> bool {
-        let mut fut = std::pin::pin!(self.call_tick(ctx));
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        match fut.as_mut().poll(&mut cx) {
-            std::task::Poll::Ready(result) => result,
-            std::task::Poll::Pending => {
-                panic!("Dfir::run_tick_sync: tick yielded asynchronously.")
-            }
+/// A tick closure that supports both the sync and the async runners. Implemented automatically
+/// for every type implementing both [`TickClosureSync`] and [`TickClosureAsync`]; see
+/// [`TickClosureMetrics`] for the hierarchy.
+///
+/// This is what concrete generated graphs are: `Dfir<impl TickClosure<Metrics = ..>>`.
+pub trait TickClosure: TickClosureSync + TickClosureAsync {}
+
+impl<T: TickClosureSync + TickClosureAsync + ?Sized> TickClosure for T {}
+
+/// Polls `fut` exactly once on the stack, panicking if it yields. Shared by every
+/// [`TickClosureSync`] implementation that is async underneath.
+fn poll_tick_sync(fut: impl Future<Output = bool>) -> bool {
+    let mut fut = std::pin::pin!(fut);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match fut.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(result) => result,
+        std::task::Poll::Pending => {
+            panic!("Dfir::run_tick_sync: tick yielded asynchronously.")
         }
     }
 }
 
 /// Wraps an `AsyncFnMut(&mut Context<M>) -> bool` closure as a [`TickClosure`].
 ///
-/// A blanket `impl<M, F: AsyncFnMut(&mut Context<M>)> TickClosure for F` is not allowed
+/// A blanket `impl<M, F: AsyncFnMut(&mut Context<M>)> TickClosureAsync for F` is not allowed
 /// since `M` would only be constrained via the `AsyncFnMut` bound (E0207), so the generated code
 /// wraps the tick closure in this newtype which carries `M` explicitly.
 #[doc(hidden)]
@@ -288,15 +320,31 @@ where
     }
 }
 
-impl<M, F> TickClosure for TickClosureFn<M, F>
+impl<M, F> TickClosureMetrics for TickClosureFn<M, F>
 where
     M: MetricsState,
     F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
 {
     type Metrics = M;
+}
 
+impl<M, F> TickClosureAsync for TickClosureFn<M, F>
+where
+    M: MetricsState,
+    F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
+{
     fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
         (self.func)(ctx)
+    }
+}
+
+impl<M, F> TickClosureSync for TickClosureFn<M, F>
+where
+    M: MetricsState,
+    F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
+{
+    fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
+        poll_tick_sync((self.func)(ctx))
     }
 }
 
@@ -305,9 +353,11 @@ where
 #[doc(hidden)]
 pub struct NullTickClosure;
 
-impl TickClosure for NullTickClosure {
+impl TickClosureMetrics for NullTickClosure {
     type Metrics = DfirMetrics;
+}
 
+impl TickClosureAsync for NullTickClosure {
     fn call_tick<'a>(
         &'a mut self,
         _ctx: &'a mut Context<DfirMetrics>,
@@ -316,60 +366,142 @@ impl TickClosure for NullTickClosure {
     }
 }
 
-/// Type-erased tick function for use in heterogeneous collections (e.g., the sim runtime).
+impl TickClosureSync for NullTickClosure {
+    fn call_tick_sync(&mut self, _ctx: &mut Context<DfirMetrics>) -> bool {
+        false
+    }
+}
+
+// --- Type erasure ---
+//
+// Each erased wrapper boxes a private object-safe trait whose vtable carries exactly the entry
+// points that wrapper supports. [`TickClosureAsync::call_tick`] returns `impl Future` (not
+// object-safe), so the async vtable entry returns `Pin<Box<dyn Future + '_>>` instead: the future
+// borrows the trait object which owns the closure, and has nowhere else to live across `.await`
+// points. The sync vtable entry needs no allocation: the concrete side pins and polls the future
+// on its own stack.
+
+/// Type-erased [`TickClosureSync`] (only). Created via [`Dfir::into_erased_sync`].
 ///
-/// The async path ([`TickClosure::call_tick`]) boxes the concrete future each tick, since an
-/// erased future has no other place to live across `.await` points. The sync path
-/// ([`TickClosure::call_tick_sync`]) is allocation-free: it forwards through the vtable to the
-/// concrete implementation, which pins and polls the future on its own stack.
+/// Its vtable carries only `call_tick_sync`, so erasing a graph this way never instantiates the
+/// boxed-future async path, and running it allocates nothing per tick.
 #[doc(hidden)]
-pub struct TickClosureErased<M: MetricsState = DfirMetrics>(Box<dyn TickClosureErasedInner<M>>);
+pub struct TickClosureErasedSync<M: MetricsState = DfirMetrics>(
+    Box<dyn TickClosureErasedSyncInner<M>>,
+);
 
-/// Object-safe inner trait for [`TickClosureErased`]. Needed because [`TickClosure::call_tick`]
-/// returns `impl Future` (not object-safe), but a trait with `&mut self -> Pin<Box<dyn Future + '_>>`
-/// is — the returned future borrows from the trait object which owns the closure.
-trait TickClosureErasedInner<M: MetricsState> {
-    fn call_tick<'a>(
-        &'a mut self,
-        ctx: &'a mut Context<M>,
-    ) -> Pin<Box<dyn Future<Output = bool> + 'a>>;
-
+trait TickClosureErasedSyncInner<M: MetricsState> {
     fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool;
 }
 
-impl<Tick: TickClosure> TickClosureErasedInner<Tick::Metrics> for Tick {
-    fn call_tick<'a>(
-        &'a mut self,
-        ctx: &'a mut Context<Tick::Metrics>,
-    ) -> Pin<Box<dyn Future<Output = bool> + 'a>> {
-        Box::pin(TickClosure::call_tick(self, ctx))
-    }
-
+impl<Tick: TickClosureSync> TickClosureErasedSyncInner<Tick::Metrics> for Tick {
     fn call_tick_sync(&mut self, ctx: &mut Context<Tick::Metrics>) -> bool {
-        TickClosure::call_tick_sync(self, ctx)
+        TickClosureSync::call_tick_sync(self, ctx)
     }
 }
 
-impl<M: MetricsState> TickClosure for TickClosureErased<M> {
+impl<M: MetricsState> TickClosureMetrics for TickClosureErasedSync<M> {
     type Metrics = M;
+}
 
-    fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
-        self.0.call_tick(ctx)
-    }
-
+impl<M: MetricsState> TickClosureSync for TickClosureErasedSync<M> {
     fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
         self.0.call_tick_sync(ctx)
     }
 }
 
-/// Type alias for a type-erased [`Dfir`] that can be stored in heterogeneous collections.
-/// Created via [`Dfir::into_erased`].
+/// Type-erased [`TickClosureAsync`] (only). Created via [`Dfir::into_erased_async`].
+///
+/// Its vtable carries only `call_tick`, which boxes the tick's future (one allocation per tick).
+#[doc(hidden)]
+pub struct TickClosureErasedAsync<M: MetricsState = DfirMetrics>(
+    Box<dyn TickClosureErasedAsyncInner<M>>,
+);
+
+trait TickClosureErasedAsyncInner<M: MetricsState> {
+    fn call_tick<'a>(
+        &'a mut self,
+        ctx: &'a mut Context<M>,
+    ) -> Pin<Box<dyn Future<Output = bool> + 'a>>;
+}
+
+impl<Tick: TickClosureAsync> TickClosureErasedAsyncInner<Tick::Metrics> for Tick {
+    fn call_tick<'a>(
+        &'a mut self,
+        ctx: &'a mut Context<Tick::Metrics>,
+    ) -> Pin<Box<dyn Future<Output = bool> + 'a>> {
+        Box::pin(TickClosureAsync::call_tick(self, ctx))
+    }
+}
+
+impl<M: MetricsState> TickClosureMetrics for TickClosureErasedAsync<M> {
+    type Metrics = M;
+}
+
+impl<M: MetricsState> TickClosureAsync for TickClosureErasedAsync<M> {
+    fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
+        self.0.call_tick(ctx)
+    }
+}
+
+/// Type-erased [`TickClosure`] (both sync and async). Created via [`Dfir::into_erased`].
+///
+/// Its vtable carries both `call_tick_sync` (allocation-free) and `call_tick` (boxes the future).
+/// Prefer [`TickClosureErasedSync`] or [`TickClosureErasedAsync`] when only one kind of runner is
+/// used, so the other path is not instantiated.
+#[doc(hidden)]
+pub struct TickClosureErased<M: MetricsState = DfirMetrics>(Box<dyn TickClosureErasedInner<M>>);
+
+trait TickClosureErasedInner<M: MetricsState>:
+    TickClosureErasedSyncInner<M> + TickClosureErasedAsyncInner<M>
+{
+}
+
+impl<Tick: TickClosure> TickClosureErasedInner<Tick::Metrics> for Tick {}
+
+impl<M: MetricsState> TickClosureMetrics for TickClosureErased<M> {
+    type Metrics = M;
+}
+
+impl<M: MetricsState> TickClosureSync for TickClosureErased<M> {
+    fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
+        TickClosureErasedSyncInner::call_tick_sync(&mut *self.0, ctx)
+    }
+}
+
+impl<M: MetricsState> TickClosureAsync for TickClosureErased<M> {
+    fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
+        TickClosureErasedAsyncInner::call_tick(&mut *self.0, ctx)
+    }
+}
+
+/// A type-erased [`Dfir`] that supports only the sync runners ([`Dfir::run_tick_sync`],
+/// [`Dfir::run_available_sync`]). Created via [`Dfir::into_erased_sync`].
+///
+/// This is the type to store a generated graph as when driving it synchronously, e.g. from an
+/// embedding application's own event loop: it is nameable, allocation-free per tick, and its
+/// vtable carries nothing for the async path.
+///
+/// `M` is the [`MetricsState`] of the erased dataflow: `DfirMetrics` (the default) if metrics
+/// are tracked, or `()` if not.
+pub type DfirErasedSync<M = DfirMetrics> = Dfir<TickClosureErasedSync<M>>;
+
+/// A type-erased [`Dfir`] that supports only the async runners ([`Dfir::run_tick`],
+/// [`Dfir::run_available`], [`Dfir::run`]). Created via [`Dfir::into_erased_async`].
+///
+/// `M` is the [`MetricsState`] of the erased dataflow: `DfirMetrics` (the default) if metrics
+/// are tracked, or `()` if not.
+pub type DfirErasedAsync<M = DfirMetrics> = Dfir<TickClosureErasedAsync<M>>;
+
+/// A type-erased [`Dfir`] that supports both the sync and the async runners. Created via
+/// [`Dfir::into_erased`]. Prefer [`DfirErasedSync`] or [`DfirErasedAsync`] when only one is
+/// needed.
 ///
 /// `M` is the [`MetricsState`] of the erased dataflow: `DfirMetrics` (the default) if metrics
 /// are tracked, or `()` if not.
 pub type DfirErased<M = DfirMetrics> = Dfir<TickClosureErased<M>>;
 
-impl<Tick: TickClosure> Dfir<Tick> {
+impl<Tick: TickClosureMetrics> Dfir<Tick> {
     /// Create a new `Dfir` from a tick closure, inline context,
     /// and meta graph / diagnostics JSON strings.
     #[doc(hidden)]
@@ -429,7 +561,7 @@ impl<Tick: TickClosure> Dfir<Tick> {
 }
 
 /// Metrics accessors, only available when metrics tracking is enabled (`Tick::Metrics = DfirMetrics`).
-impl<Tick: TickClosure<Metrics = DfirMetrics>> Dfir<Tick> {
+impl<Tick: TickClosureMetrics<Metrics = DfirMetrics>> Dfir<Tick> {
     /// Returns a reference-counted handle to the continually-updated runtime metrics for this DFIR instance.
     ///
     /// Only available when metrics tracking is enabled, see [`MetricsState`].
@@ -455,7 +587,7 @@ impl<Tick: TickClosure<Metrics = DfirMetrics>> Dfir<Tick> {
     }
 }
 
-impl<Tick: TickClosure> Dfir<Tick> {
+impl<Tick: TickClosureMetrics> Dfir<Tick> {
     /// Spawns all tasks buffered via [`Context::request_task`] onto the current tokio runtime.
     ///
     /// This drains the buffer, so subsequent calls are no-ops until new tasks are requested.
@@ -470,27 +602,6 @@ impl<Tick: TickClosure> Dfir<Tick> {
         }
     }
 
-    /// Run a single tick. Returns `true` if any subgraph received input data.
-    ///
-    /// Checks both handoff buffers (via `work_done` flag set in generated recv port code)
-    /// and external events (via `can_start_tick` set by `waker`/`schedule_subgraph`).
-    pub async fn run_tick(&mut self) -> bool {
-        let had_external = self.begin_tick();
-        let tick_had_work = self.tick_closure.call_tick(&mut self.context).await;
-        self.end_tick(had_external, tick_had_work)
-    }
-
-    /// Run a single tick synchronously. Panics if the tick yields (async suspension).
-    /// Returns `true` if work was done (see [`Self::run_tick`]).
-    ///
-    /// Unlike polling [`Self::run_tick`] once, this goes through
-    /// [`TickClosure::call_tick_sync`], which stays allocation-free even for [`DfirErased`].
-    pub fn run_tick_sync(&mut self) -> bool {
-        let had_external = self.begin_tick();
-        let tick_had_work = self.tick_closure.call_tick_sync(&mut self.context);
-        self.end_tick(had_external, tick_had_work)
-    }
-
     /// Bookkeeping before the tick closure runs. Returns whether external data had arrived.
     fn begin_tick(&mut self) -> bool {
         #[cfg(feature = "tokio")]
@@ -503,6 +614,38 @@ impl<Tick: TickClosure> Dfir<Tick> {
     /// Bookkeeping after the tick closure ran. Returns whether work was done.
     fn end_tick(&self, had_external: bool, tick_had_work: bool) -> bool {
         had_external || tick_had_work || self.wake_state.can_start_tick.load(Ordering::Relaxed)
+    }
+
+    /// Replaces the tick closure with `f(tick_closure)`, keeping the rest of the dataflow (its
+    /// context, wake state and meta graph). Lets a runner wrap every tick, e.g. to catch panics
+    /// raised by the dataflow at the boundary of the code that compiled it.
+    #[doc(hidden)]
+    pub fn map_tick_closure<Tick2: TickClosureMetrics<Metrics = Tick::Metrics>>(
+        self,
+        f: impl FnOnce(Tick) -> Tick2,
+    ) -> Dfir<Tick2> {
+        Dfir {
+            tick_closure: f(self.tick_closure),
+            wake_state: self.wake_state,
+            context: self.context,
+            #[cfg(feature = "meta")]
+            meta_graph_json: self.meta_graph_json,
+            #[cfg(feature = "meta")]
+            diagnostics: self.diagnostics,
+        }
+    }
+}
+
+/// The async runners. Available when the tick closure is [`TickClosureAsync`].
+impl<Tick: TickClosureAsync> Dfir<Tick> {
+    /// Run a single tick. Returns `true` if any subgraph received input data.
+    ///
+    /// Checks both handoff buffers (via `work_done` flag set in generated recv port code)
+    /// and external events (via `can_start_tick` set by `waker`/`schedule_subgraph`).
+    pub async fn run_tick(&mut self) -> bool {
+        let had_external = self.begin_tick();
+        let tick_had_work = self.tick_closure.call_tick(&mut self.context).await;
+        self.end_tick(had_external, tick_had_work)
     }
 
     /// Run ticks as long as work is available, then return.
@@ -523,23 +666,6 @@ impl<Tick: TickClosure> Dfir<Tick> {
             }
             // Yield between each tick to receive more events.
             tokio::task::yield_now().await;
-        }
-    }
-
-    /// [`Self::run_available`] but panics if any tick yields asynchronously.
-    pub fn run_available_sync(&mut self) {
-        self.wake_state
-            .can_start_tick
-            .store(false, Ordering::Relaxed);
-        loop {
-            self.run_tick_sync();
-            let can_start_tick = self
-                .wake_state
-                .can_start_tick
-                .swap(false, Ordering::Relaxed);
-            if !can_start_tick {
-                break;
-            }
         }
     }
 
@@ -564,48 +690,73 @@ impl<Tick: TickClosure> Dfir<Tick> {
     }
 }
 
-impl<Tick: TickClosure> Dfir<Tick> {
-    /// Replaces the tick closure with `f(tick_closure)`, keeping the rest of the dataflow (its
-    /// context, wake state and meta graph). Lets a runner wrap every tick, e.g. to catch panics
-    /// raised by the dataflow at the boundary of the code that compiled it.
-    #[doc(hidden)]
-    pub fn map_tick_closure<Tick2: TickClosure<Metrics = Tick::Metrics>>(
-        self,
-        f: impl FnOnce(Tick) -> Tick2,
-    ) -> Dfir<Tick2> {
-        Dfir {
-            tick_closure: f(self.tick_closure),
-            wake_state: self.wake_state,
-            context: self.context,
-            #[cfg(feature = "meta")]
-            meta_graph_json: self.meta_graph_json,
-            #[cfg(feature = "meta")]
-            diagnostics: self.diagnostics,
+/// The sync runners. Available when the tick closure is [`TickClosureSync`].
+impl<Tick: TickClosureSync> Dfir<Tick> {
+    /// Run a single tick synchronously. Panics if the tick yields (async suspension).
+    /// Returns `true` if work was done (see [`Self::run_tick`]).
+    ///
+    /// Goes through [`TickClosureSync::call_tick_sync`], which stays allocation-free even for the
+    /// type-erased [`DfirErasedSync`] / [`DfirErased`].
+    pub fn run_tick_sync(&mut self) -> bool {
+        let had_external = self.begin_tick();
+        let tick_had_work = self.tick_closure.call_tick_sync(&mut self.context);
+        self.end_tick(had_external, tick_had_work)
+    }
+
+    /// [`Self::run_available`] but panics if any tick yields asynchronously.
+    pub fn run_available_sync(&mut self) {
+        self.wake_state
+            .can_start_tick
+            .store(false, Ordering::Relaxed);
+        loop {
+            self.run_tick_sync();
+            let can_start_tick = self
+                .wake_state
+                .can_start_tick
+                .swap(false, Ordering::Relaxed);
+            if !can_start_tick {
+                break;
+            }
         }
     }
 }
 
-impl<Tick: TickClosure + 'static> Dfir<Tick> {
-    /// Type-erase the tick closure for use in heterogeneous collections.
+/// Type erasure. Each option keeps the [`MetricsState`] typestate and gives the graph a nameable
+/// type, so it can be stored in a struct field or a heterogeneous collection. They differ in which
+/// runners the result supports and, accordingly, in what its vtable carries; see
+/// [`TickClosureMetrics`].
+impl<Tick: TickClosureMetrics + 'static> Dfir<Tick> {
+    /// Type-erase for the sync runners only: the result is [`DfirErasedSync`].
     ///
-    /// Wraps the concrete tick closure in [`TickClosureErased`], which boxes the future
-    /// returned by each tick call. This adds one heap allocation per tick, but enables
-    /// storing multiple `Dfir`s with different closure types in a single `Vec`.
+    /// Allocation-free per tick. Use this to store a graph that is driven synchronously, e.g.
+    /// from an embedding application's own event loop.
+    pub fn into_erased_sync(self) -> DfirErasedSync<Tick::Metrics>
+    where
+        Tick: TickClosureSync,
+    {
+        self.map_tick_closure(|tick| TickClosureErasedSync(Box::new(tick)))
+    }
+
+    /// Type-erase for the async runners only: the result is [`DfirErasedAsync`].
     ///
-    /// The [`MetricsState`] typestate is preserved: the result is `DfirErased<Tick::Metrics>`.
+    /// Boxes the tick's future, one allocation per tick. Use this for graphs driven by
+    /// [`Dfir::run_tick`] / [`Dfir::run_available`] / [`Dfir::run`], e.g. the sim runtime.
+    pub fn into_erased_async(self) -> DfirErasedAsync<Tick::Metrics>
+    where
+        Tick: TickClosureAsync,
+    {
+        self.map_tick_closure(|tick| TickClosureErasedAsync(Box::new(tick)))
+    }
+
+    /// Type-erase keeping both the sync and the async runners: the result is [`DfirErased`].
     ///
-    /// Only needed for the sim runtime path. The trybuild and embedded paths keep the
-    /// concrete type and pay no erasure cost.
-    pub fn into_erased(self) -> DfirErased<Tick::Metrics> {
-        Dfir {
-            tick_closure: TickClosureErased(Box::new(self.tick_closure)),
-            wake_state: self.wake_state,
-            context: self.context,
-            #[cfg(feature = "meta")]
-            meta_graph_json: self.meta_graph_json,
-            #[cfg(feature = "meta")]
-            diagnostics: self.diagnostics,
-        }
+    /// Prefer [`Self::into_erased_sync`] or [`Self::into_erased_async`] when only one kind of
+    /// runner is used, so the other path is not instantiated.
+    pub fn into_erased(self) -> DfirErased<Tick::Metrics>
+    where
+        Tick: TickClosure,
+    {
+        self.map_tick_closure(|tick| TickClosureErased(Box::new(tick)))
     }
 }
 
@@ -615,21 +766,31 @@ mod tests {
 
     use static_assertions::assert_impl_all;
 
-    use super::{Context, Dfir, NullTickClosure, TickClosure};
+    use super::{
+        Context, Dfir, NullTickClosure, TickClosureAsync, TickClosureMetrics, TickClosureSync,
+    };
     use crate::scheduled::metrics::{
         AtomicCount, AtomicDuration, DfirMetrics, DfirMetricsIntervals,
     };
 
     struct SendTick;
 
-    impl TickClosure for SendTick {
+    impl TickClosureMetrics for SendTick {
         type Metrics = ();
+    }
 
+    impl TickClosureAsync for SendTick {
         fn call_tick<'a>(
             &'a mut self,
             _ctx: &'a mut Context<()>,
         ) -> impl Future<Output = bool> + 'a {
             ready(false)
+        }
+    }
+
+    impl TickClosureSync for SendTick {
+        fn call_tick_sync(&mut self, _ctx: &mut Context<()>) -> bool {
+            false
         }
     }
 

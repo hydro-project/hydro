@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use dfir_rs::scheduled::context::DfirErased;
+use dfir_rs::scheduled::context::DfirErasedSync;
 use dfir_rs::util::collect_ready;
 use dfir_rs::{assert_graphvis_snapshots, dfir_syntax};
 use lattices::set_union::{CartesianProductBimorphism, SetUnionHashSet, SetUnionSingletonSet};
@@ -10,7 +10,7 @@ use tokio_stream::wrappers::UnboundedReceiverStream;
 
 /// Check that the following tests all behave the same.
 fn check_cartesian_product_multi_tick(
-    mut df: DfirErased,
+    mut df: DfirErasedSync,
     lhs_send: UnboundedSender<u32>,
     rhs_send: UnboundedSender<u32>,
     mut out_recv: UnboundedReceiverStream<SetUnionHashSet<(u32, u32)>>,
@@ -66,7 +66,7 @@ pub fn test_cartesian_product_multi_tick() {
     };
 
     assert_graphvis_snapshots!(df);
-    check_cartesian_product_multi_tick(df.into_erased(), lhs_send, rhs_send, out_recv);
+    check_cartesian_product_multi_tick(df.into_erased_sync(), lhs_send, rhs_send, out_recv);
 }
 
 #[multiplatform_test]
@@ -96,7 +96,7 @@ pub fn test_cartesian_product_multi_tick_tee() {
     };
 
     assert_graphvis_snapshots!(df);
-    check_cartesian_product_multi_tick(df.into_erased(), lhs_send, rhs_send, out_recv);
+    check_cartesian_product_multi_tick(df.into_erased_sync(), lhs_send, rhs_send, out_recv);
 }
 
 #[multiplatform_test]
@@ -125,5 +125,5 @@ pub fn test_cartesian_product_multi_tick_identity() {
     };
 
     assert_graphvis_snapshots!(df);
-    check_cartesian_product_multi_tick(df.into_erased(), lhs_send, rhs_send, out_recv);
+    check_cartesian_product_multi_tick(df.into_erased_sync(), lhs_send, rhs_send, out_recv);
 }
