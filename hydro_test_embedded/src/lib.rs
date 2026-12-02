@@ -849,8 +849,8 @@ mod tests {
     // The embedder keeps the generated graph in a struct next to the callbacks it drives,
     // creates it lazily, and polls it from a method. No `unsafe`, no `'static` casts, no
     // bespoke one-method trait: `Dfir::into_erased_sync()` yields the nameable `DfirErasedSync<M>`.
-    #[tokio::test]
-    async fn test_long_lived_graph_in_struct_issue_3232() {
+    #[test]
+    fn test_long_lived_graph_in_struct_issue_3232() {
         use std::cell::RefCell;
         use std::rc::Rc;
 
