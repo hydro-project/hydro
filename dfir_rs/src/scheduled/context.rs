@@ -242,6 +242,25 @@ pub trait TickClosure {
         &'a mut self,
         ctx: &'a mut Context<Self::Metrics>,
     ) -> impl Future<Output = bool> + 'a;
+
+    /// Call the tick closure synchronously, polling its future exactly once on the stack.
+    ///
+    /// Panics if the tick yields (async suspension). This is the hot path for
+    /// [`Dfir::run_tick_sync`] / [`Dfir::run_available_sync`]: the future never leaves this stack
+    /// frame, so unlike [`Self::call_tick`] it needs no heap allocation even when the closure type
+    /// is erased (see [`TickClosureErased`], which overrides this to forward to the concrete
+    /// implementation through its vtable).
+    #[doc(hidden)]
+    fn call_tick_sync(&mut self, ctx: &mut Context<Self::Metrics>) -> bool {
+        let mut fut = std::pin::pin!(self.call_tick(ctx));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        match fut.as_mut().poll(&mut cx) {
+            std::task::Poll::Ready(result) => result,
+            std::task::Poll::Pending => {
+                panic!("Dfir::run_tick_sync: tick yielded asynchronously.")
+            }
+        }
+    }
 }
 
 /// Wraps an `AsyncFnMut(&mut Context<M>) -> bool` closure as a [`TickClosure`].
@@ -298,6 +317,11 @@ impl TickClosure for NullTickClosure {
 }
 
 /// Type-erased tick function for use in heterogeneous collections (e.g., the sim runtime).
+///
+/// The async path ([`TickClosure::call_tick`]) boxes the concrete future each tick, since an
+/// erased future has no other place to live across `.await` points. The sync path
+/// ([`TickClosure::call_tick_sync`]) is allocation-free: it forwards through the vtable to the
+/// concrete implementation, which pins and polls the future on its own stack.
 #[doc(hidden)]
 pub struct TickClosureErased<M: MetricsState = DfirMetrics>(Box<dyn TickClosureErasedInner<M>>);
 
@@ -309,6 +333,8 @@ trait TickClosureErasedInner<M: MetricsState> {
         &'a mut self,
         ctx: &'a mut Context<M>,
     ) -> Pin<Box<dyn Future<Output = bool> + 'a>>;
+
+    fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool;
 }
 
 impl<Tick: TickClosure> TickClosureErasedInner<Tick::Metrics> for Tick {
@@ -318,6 +344,10 @@ impl<Tick: TickClosure> TickClosureErasedInner<Tick::Metrics> for Tick {
     ) -> Pin<Box<dyn Future<Output = bool> + 'a>> {
         Box::pin(TickClosure::call_tick(self, ctx))
     }
+
+    fn call_tick_sync(&mut self, ctx: &mut Context<Tick::Metrics>) -> bool {
+        TickClosure::call_tick_sync(self, ctx)
+    }
 }
 
 impl<M: MetricsState> TickClosure for TickClosureErased<M> {
@@ -325,6 +355,10 @@ impl<M: MetricsState> TickClosure for TickClosureErased<M> {
 
     fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
         self.0.call_tick(ctx)
+    }
+
+    fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
+        self.0.call_tick_sync(ctx)
     }
 }
 
@@ -441,27 +475,34 @@ impl<Tick: TickClosure> Dfir<Tick> {
     /// Checks both handoff buffers (via `work_done` flag set in generated recv port code)
     /// and external events (via `can_start_tick` set by `waker`/`schedule_subgraph`).
     pub async fn run_tick(&mut self) -> bool {
-        #[cfg(feature = "tokio")]
-        self.spawn_tasks();
-        let had_external = self
-            .wake_state
-            .can_start_tick
-            .swap(false, Ordering::Relaxed);
+        let had_external = self.begin_tick();
         let tick_had_work = self.tick_closure.call_tick(&mut self.context).await;
-        had_external || tick_had_work || self.wake_state.can_start_tick.load(Ordering::Relaxed)
+        self.end_tick(had_external, tick_had_work)
     }
 
     /// Run a single tick synchronously. Panics if the tick yields (async suspension).
     /// Returns `true` if work was done (see [`Self::run_tick`]).
+    ///
+    /// Unlike polling [`Self::run_tick`] once, this goes through
+    /// [`TickClosure::call_tick_sync`], which stays allocation-free even for [`DfirErased`].
     pub fn run_tick_sync(&mut self) -> bool {
-        let mut fut = std::pin::pin!(self.run_tick());
-        let mut ctx = std::task::Context::from_waker(std::task::Waker::noop());
-        match fut.as_mut().poll(&mut ctx) {
-            std::task::Poll::Ready(result) => result,
-            std::task::Poll::Pending => {
-                panic!("Dfir::run_tick_sync: tick yielded asynchronously.")
-            }
-        }
+        let had_external = self.begin_tick();
+        let tick_had_work = self.tick_closure.call_tick_sync(&mut self.context);
+        self.end_tick(had_external, tick_had_work)
+    }
+
+    /// Bookkeeping before the tick closure runs. Returns whether external data had arrived.
+    fn begin_tick(&mut self) -> bool {
+        #[cfg(feature = "tokio")]
+        self.spawn_tasks();
+        self.wake_state
+            .can_start_tick
+            .swap(false, Ordering::Relaxed)
+    }
+
+    /// Bookkeeping after the tick closure ran. Returns whether work was done.
+    fn end_tick(&self, had_external: bool, tick_had_work: bool) -> bool {
+        had_external || tick_had_work || self.wake_state.can_start_tick.load(Ordering::Relaxed)
     }
 
     /// Run ticks as long as work is available, then return.
