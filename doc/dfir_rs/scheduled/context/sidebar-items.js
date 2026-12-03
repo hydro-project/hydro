@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"struct":["Context","Dfir"],"trait":["TickClosure"],"type":["DfirErased"]};
+window.SIDEBAR_ITEMS = {"struct":["Context","Dfir"],"trait":["TickClosure","TickClosureAsync","TickClosureBoth","TickClosureSync"],"type":["DfirErased","DfirErasedAsync","DfirErasedSync"]};
