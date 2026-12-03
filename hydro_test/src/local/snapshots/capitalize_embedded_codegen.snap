@@ -59,16 +59,15 @@ Acknowledge what it may do with `EmbeddedOutputChannel::new(.., Acknowledgements
     clippy::clone_on_copy
 )]
 pub fn capitalize<
-    'a,
-    __In0: __root_dfir_rs::futures::Stream<Item = std::string::String> + Unpin + 'a,
-    __Out0: FnMut(std::string::String) + 'a,
+    __In0: __root_dfir_rs::futures::Stream<Item = std::string::String> + Unpin,
+    __Out0: FnMut(std::string::String),
 >(
     __inputs: capitalize::EmbeddedInputs<__In0>,
     __outputs: capitalize::EmbeddedOutputs<__Out0>,
 ) -> hydro_lang::runtime_support::dfir_rs::scheduled::context::Dfir<
     impl hydro_lang::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<
         Metrics = (),
-    > + 'a,
+    >,
 > {
     let input = __inputs.input.into_inner();
     let mut output = __outputs.output.into_inner();
