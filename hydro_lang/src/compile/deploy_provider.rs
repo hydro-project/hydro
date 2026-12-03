@@ -8,6 +8,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::compile::builder::ExternalPortId;
+use crate::compile::ir::NetworkSink;
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, NetworkHint};
 
@@ -45,6 +46,17 @@ pub trait Deploy<'a> {
         networking_info: &crate::networking::NetworkingInfo,
         external_types: Option<(&syn::Type, &syn::Type)>,
     ) -> (syn::Expr, syn::Expr);
+
+    /// Classifies the sending end returned by the `*_sink_source` methods: how the generated DFIR
+    /// drives it. See [`NetworkSink`].
+    ///
+    /// Defaults to [`NetworkSink::Sink`], a [`futures::Sink`] driven asynchronously via
+    /// `dest_sink`. Backends whose sending ends are plain `FnMut(Item)` callbacks (which can never
+    /// pend) override this to return [`NetworkSink::Callback`], so that the sending side is a
+    /// synchronous `for_each` instead.
+    fn network_sink(sink: syn::Expr) -> NetworkSink {
+        NetworkSink::Sink(sink)
+    }
 
     /// Performs any runtime wiring needed after code generation for a
     /// [`Self::Process`]-to-[`Self::Process`] channel.

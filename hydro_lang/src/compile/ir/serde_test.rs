@@ -37,7 +37,7 @@ mod tests {
         );
 
         let finalized: DebugInstantiate = DebugInstantiateFinalized {
-            sink: syn::parse_str("sink_expr").unwrap(),
+            sink: NetworkSink::Sink(syn::parse_str("sink_expr").unwrap()),
             source: syn::parse_str("source_expr").unwrap(),
             connect_fn: None,
         }
