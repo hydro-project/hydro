@@ -6,9 +6,9 @@ use core::task::Poll;
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::accum::AccumState;
 use crate::pull::{Iter, Pull, PullStep};
+use crate::{Context, No, RunSync};
 
 pin_project! {
     /// Future that eagerly drains a pull into an [`AccumState`], resolving to an [`Iter`] pull
@@ -75,6 +75,17 @@ where
     }
 }
 
+/// Synchronous when the input pull is: see [`RunSync`].
+impl<Prev, State> RunSync for Accumulate<Prev, State>
+where
+    Prev: for<'ctx> Pull<Ctx<'ctx> = (), CanPend = No>,
+    State: AccumState<Input = Prev::Item>,
+{
+    fn run_sync(self) -> Self::Output {
+        crate::poll_sync(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::pin::pin;
@@ -82,7 +93,7 @@ mod tests {
 
     use crate::pull::test_utils::TestPull;
     use crate::pull::{Pull, PullStep};
-    use crate::{No, Yes};
+    use crate::{No, RunSync, Yes};
 
     /// Polls the given future to completion, expecting it to be ready immediately.
     macro_rules! assert_ready {
@@ -265,5 +276,17 @@ mod tests {
             out.as_mut().pull(&mut ()),
             PullStep::Ready(24, ())
         ));
+    }
+
+    /// `run_sync` gives the same result as awaiting, with no task context.
+    #[test]
+    fn accumulate_run_sync() {
+        let pull: TestPull<i32, (), No, Yes, false> = TestPull::items(1..=4);
+        let mut out = pin!(pull.fold(0i32, |acc, x| *acc += x).run_sync());
+        assert!(matches!(
+            out.as_mut().pull(&mut ()),
+            PullStep::Ready(10, ())
+        ));
+        assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ended(_)));
     }
 }
