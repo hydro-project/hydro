@@ -242,7 +242,8 @@ pub struct Dfir<Tick: TickClosure> {
 ///   This is what functions returning a concrete generated graph promise:
 ///   `Dfir<impl TickClosureBoth<Metrics = ..>>`.
 ///
-/// Concrete closures ([`TickClosureFn`]) implement all of them. The type-erased wrappers implement
+/// Concrete closures ([`TickClosureAsyncFn`] for `async` ones, [`TickClosureSyncFn`] for plain ones)
+/// implement all of them. The type-erased wrappers implement
 /// only what their vtable carries, so that erasing a graph for one kind of runner does not
 /// instantiate the code for the other: [`TickClosureErasedSync`] is `Sync`-only,
 /// [`TickClosureErasedAsync`] is `Async`-only, and [`TickClosureErased`] is both.
@@ -259,7 +260,7 @@ pub trait TickClosureSync: TickClosure {
     /// Run one tick to completion synchronously. Returns `true` if any subgraph received input
     /// data.
     ///
-    /// For closures that are async underneath (e.g. [`TickClosureFn`]), this polls the tick's
+    /// For closures that are async underneath (e.g. [`TickClosureAsyncFn`]), this polls the tick's
     /// future exactly once on the stack and panics if it yields.
     #[doc(hidden)]
     fn call_tick_sync(&mut self, ctx: &mut Context<Self::Metrics>) -> bool;
@@ -302,16 +303,19 @@ fn poll_tick_sync(fut: impl Future<Output = bool>) -> bool {
 
 /// Wraps an `AsyncFnMut(&mut Context<M>) -> bool` closure as a [`TickClosureBoth`].
 ///
+/// [`TickClosureSync::call_tick_sync`] polls the closure's future once on the stack and panics if
+/// it yields; see [`TickClosureSyncFn`] for closures which are synchronous to begin with.
+///
 /// A blanket `impl<M, F: AsyncFnMut(&mut Context<M>)> TickClosureAsync for F` is not allowed
 /// since `M` would only be constrained via the `AsyncFnMut` bound (E0207), so the generated code
 /// wraps the tick closure in this newtype which carries `M` explicitly.
 #[doc(hidden)]
-pub struct TickClosureFn<M, F> {
+pub struct TickClosureAsyncFn<M, F> {
     func: F,
     _metrics: PhantomData<fn() -> M>,
 }
 
-impl<M, F> TickClosureFn<M, F>
+impl<M, F> TickClosureAsyncFn<M, F>
 where
     M: MetricsState,
     F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
@@ -325,7 +329,7 @@ where
     }
 }
 
-impl<M, F> TickClosure for TickClosureFn<M, F>
+impl<M, F> TickClosure for TickClosureAsyncFn<M, F>
 where
     M: MetricsState,
     F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
@@ -333,7 +337,7 @@ where
     type Metrics = M;
 }
 
-impl<M, F> TickClosureAsync for TickClosureFn<M, F>
+impl<M, F> TickClosureAsync for TickClosureAsyncFn<M, F>
 where
     M: MetricsState,
     F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
@@ -343,13 +347,70 @@ where
     }
 }
 
-impl<M, F> TickClosureSync for TickClosureFn<M, F>
+impl<M, F> TickClosureSync for TickClosureAsyncFn<M, F>
 where
     M: MetricsState,
     F: for<'a> AsyncFnMut(&'a mut Context<M>) -> bool,
 {
     fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
         poll_tick_sync((self.func)(ctx))
+    }
+}
+
+/// Wraps a plain `FnMut(&mut Context<M>) -> bool` closure as a [`TickClosureBoth`].
+///
+/// The synchronous counterpart of [`TickClosureAsyncFn`], for dataflows whose ticks never need to
+/// suspend: [`TickClosureSync::call_tick_sync`] is a direct call, with no future and no state
+/// machine, and [`TickClosureAsync::call_tick`] just wraps the result in
+/// [`std::future::ready`], so the closure still runs on the async runners.
+///
+/// Like [`TickClosureAsyncFn`], this newtype exists to carry `M` explicitly, since a blanket impl over
+/// `F: FnMut(&mut Context<M>)` could not constrain `M` (E0207).
+#[doc(hidden)]
+pub struct TickClosureSyncFn<M, F> {
+    func: F,
+    _metrics: PhantomData<fn() -> M>,
+}
+
+impl<M, F> TickClosureSyncFn<M, F>
+where
+    M: MetricsState,
+    F: FnMut(&mut Context<M>) -> bool,
+{
+    /// Wrap the given synchronous tick closure.
+    pub fn new(func: F) -> Self {
+        Self {
+            func,
+            _metrics: PhantomData,
+        }
+    }
+}
+
+impl<M, F> TickClosure for TickClosureSyncFn<M, F>
+where
+    M: MetricsState,
+    F: FnMut(&mut Context<M>) -> bool,
+{
+    type Metrics = M;
+}
+
+impl<M, F> TickClosureSync for TickClosureSyncFn<M, F>
+where
+    M: MetricsState,
+    F: FnMut(&mut Context<M>) -> bool,
+{
+    fn call_tick_sync(&mut self, ctx: &mut Context<M>) -> bool {
+        (self.func)(ctx)
+    }
+}
+
+impl<M, F> TickClosureAsync for TickClosureSyncFn<M, F>
+where
+    M: MetricsState,
+    F: FnMut(&mut Context<M>) -> bool,
+{
+    fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
+        std::future::ready((self.func)(ctx))
     }
 }
 
@@ -771,7 +832,10 @@ mod tests {
 
     use static_assertions::assert_impl_all;
 
-    use super::{Context, Dfir, NullTickClosure, TickClosure, TickClosureAsync, TickClosureSync};
+    use super::{
+        Context, Dfir, NullTickClosure, TickClosure, TickClosureAsync, TickClosureSync,
+        TickClosureSyncFn,
+    };
     use crate::scheduled::metrics::{
         AtomicCount, AtomicDuration, DfirMetrics, DfirMetricsIntervals,
     };
@@ -808,4 +872,51 @@ mod tests {
     assert_impl_all!(DfirMetricsIntervals: Send);
     assert_impl_all!(Context<DfirMetrics>: Send);
     assert_impl_all!(Dfir<NullTickClosure>: Send);
+
+    // A sync closure is `Send` iff its captures are.
+    assert_impl_all!(Dfir<TickClosureSyncFn<(), fn(&mut Context<()>) -> bool>>: Send);
+
+    /// A `Dfir` over a plain `FnMut` tick, counting its calls so each runner can be checked.
+    fn counting_sync_dfir() -> Dfir<TickClosureSyncFn<(), impl FnMut(&mut Context<()>) -> bool>> {
+        let mut calls = 0usize;
+        Dfir::new(
+            TickClosureSyncFn::new(move |ctx: &mut Context<()>| {
+                calls += 1;
+                // Request one more tick on the first two calls, then settle.
+                if calls <= 2 {
+                    ctx.schedule_subgraph(true);
+                }
+                true
+            }),
+            Context::new(),
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn sync_fn_runs_on_sync_runners() {
+        let mut df = counting_sync_dfir();
+        assert!(df.run_tick_sync());
+        df.run_available_sync();
+
+        // And after each kind of erasure.
+        let mut erased = counting_sync_dfir().into_erased_sync();
+        erased.run_available_sync();
+        let mut erased = counting_sync_dfir().into_erased();
+        erased.run_available_sync();
+    }
+
+    #[cfg(feature = "tokio")]
+    #[tokio::test]
+    async fn sync_fn_runs_on_async_runners() {
+        let mut df = counting_sync_dfir();
+        assert!(df.run_tick().await);
+        df.run_available().await;
+
+        let mut erased = counting_sync_dfir().into_erased_async();
+        erased.run_available().await;
+        let mut erased = counting_sync_dfir().into_erased();
+        erased.run_available().await;
+    }
 }
