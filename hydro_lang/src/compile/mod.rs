@@ -60,7 +60,7 @@ pub(crate) const DFIR_IDENT: &str = "flow";
 /// [`AsCodeOptions::include_metrics_tracking`](dfir_lang::graph::AsCodeOptions::include_metrics_tracking).
 ///
 /// This must match the type chosen by `DfirGraph::as_code_with_options`, and is used to reveal the
-/// `Metrics` associated type in generated `Dfir<impl TickClosure<Metrics = ...>>` signatures so
+/// `Metrics` associated type in generated `Dfir<impl TickClosureBoth<Metrics = ...>>` signatures so
 /// callers can access `Dfir::metrics()` when (and only when) tracking is enabled.
 #[cfg(feature = "build")]
 pub(crate) fn dfir_metrics_state_type(

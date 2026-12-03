@@ -1567,7 +1567,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 .collect();
 
             let dfir_metrics_ty = crate::compile::dfir_metrics_state_type(&as_code_options, &root);
-            let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosure<Metrics = #dfir_metrics_ty> + 'a> };
+            let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<Metrics = #dfir_metrics_ty> + 'a> };
 
             let func = syn::parse_quote! {
                 #[allow(unused, non_snake_case, clippy::suspicious_else_formatting, clippy::clone_on_copy)]

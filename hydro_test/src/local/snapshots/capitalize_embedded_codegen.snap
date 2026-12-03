@@ -66,7 +66,7 @@ pub fn capitalize<
     __inputs: capitalize::EmbeddedInputs<__In0>,
     __outputs: capitalize::EmbeddedOutputs<__Out0>,
 ) -> hydro_lang::runtime_support::dfir_rs::scheduled::context::Dfir<
-    impl hydro_lang::runtime_support::dfir_rs::scheduled::context::TickClosure<
+    impl hydro_lang::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<
         Metrics = (),
     > + 'a,
 > {

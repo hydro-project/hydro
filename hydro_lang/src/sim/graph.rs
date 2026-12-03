@@ -573,7 +573,7 @@ fn compile_sim_graph_trybuild(
     let mut dfir_into_code_erased = |g: &DfirGraph| -> syn::Expr {
         let inner = dfir_into_code(g);
         syn::parse_quote! {
-            __root_dfir_rs::scheduled::context::Dfir::into_erased(
+            __root_dfir_rs::scheduled::context::Dfir::into_erased_async(
                 __root_dfir_rs::scheduled::context::Dfir::map_tick_closure(
                     #inner,
                     |tick| #guard_root::sim::panic_guard::guard_tick(tick, __hydro_panic_handler),
@@ -717,8 +717,8 @@ fn compile_sim_graph_trybuild(
             __hydro_panic_handler: #root::sim::panic_guard::PanicHandler,
             __hydro_retry_budget: #root::sim::runtime::RetryBudget,
         ) -> (
-            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErased<()>)>,
-            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErased<()>)>,
+            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErasedAsync<()>)>,
+            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErasedAsync<()>)>,
             #root::sim::runtime::Hooks,
             #root::sim::runtime::ObservationHooks,
             #root::sim::runtime::InlineHooks,
@@ -799,8 +799,8 @@ fn compile_sim_graph_trybuild(
             __hydro_panic_handler: #root::sim::panic_guard::PanicHandler,
             __hydro_retry_budget: #root::sim::runtime::RetryBudget,
         ) -> (
-            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErased<()>)>,
-            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErased<()>)>,
+            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErasedAsync<()>)>,
+            Vec<(#root::location::dynamic::LocationId, Option<u32>, __root_dfir_rs::scheduled::context::DfirErasedAsync<()>)>,
             #root::sim::runtime::Hooks,
             #root::sim::runtime::ObservationHooks,
             #root::sim::runtime::InlineHooks,

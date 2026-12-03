@@ -51,11 +51,13 @@ use crate::forward_handle::{CycleCollection, ForwardHandle};
 use crate::live_collections::boundedness::{Bounded, Unbounded};
 use crate::live_collections::keyed_stream::KeyedStream;
 use crate::live_collections::singleton::Singleton;
+#[cfg(feature = "tokio")]
+use crate::live_collections::stream::AtLeastOnce;
 #[cfg(feature = "sim")]
 #[cfg(stageleft_runtime)]
 use crate::live_collections::stream::networking::serialize_bincode;
 use crate::live_collections::stream::{
-    AtLeastOnce, ExactlyOnce, NoOrder, Ordering, Retries, Stream, TotalOrder,
+    ExactlyOnce, NoOrder, Ordering, Retries, Stream, TotalOrder,
 };
 #[cfg(stageleft_runtime)]
 use crate::location::dynamic::DynLocation;

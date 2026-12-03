@@ -34,7 +34,7 @@ use std::any::Any;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 
-use dfir_rs::scheduled::context::{Context, TickClosure, TickClosureFn};
+use dfir_rs::scheduled::context::{Context, TickClosureBoth, TickClosureFn};
 
 /// The host function the dylib reports a program panic to, lending its message. It raises the
 /// panic on the host, so it never returns.
@@ -75,9 +75,9 @@ fn guarded<R>(handler: PanicHandler, f: impl FnOnce() -> R) -> R {
 pub fn guard_tick<Tick>(
     mut tick: Tick,
     handler: PanicHandler,
-) -> impl TickClosure<Metrics = Tick::Metrics> + 'static
+) -> impl TickClosureBoth<Metrics = Tick::Metrics> + 'static
 where
-    Tick: TickClosure + 'static,
+    Tick: TickClosureBoth + 'static,
 {
     TickClosureFn::new(async move |ctx: &mut Context<Tick::Metrics>| -> bool {
         let mut fut = std::pin::pin!(tick.call_tick(ctx));
