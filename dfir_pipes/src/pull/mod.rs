@@ -96,6 +96,7 @@ pub use stream_ready::StreamReady;
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 pub use symmetric_hash_join::{
     NewTickJoinIter, SymmetricHashJoin, SymmetricHashJoinEither, symmetric_hash_join,
+    symmetric_hash_join_sync,
 };
 pub use take::Take;
 pub use take_while::TakeWhile;

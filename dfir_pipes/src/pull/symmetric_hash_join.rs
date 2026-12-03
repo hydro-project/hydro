@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 
 use crate::pull::half_join_state::HalfJoinState;
 use crate::pull::{self, FusedPull, Pull, PullStep};
-use crate::{Context, Toggle};
+use crate::{Context, No, Toggle};
 
 pin_project! {
     /// Pull combinator for symmetric hash join operations.
@@ -345,6 +345,58 @@ where
     }
 }
 
+/// [`symmetric_hash_join`] for statically synchronous inputs: the same result, computed without a
+/// future. See [`crate::RunSync`] for the idea.
+///
+/// Requires both inputs to be `Ctx = ()` and `CanPend = No`, which is what lets the new-tick
+/// drain run as a plain loop.
+pub fn symmetric_hash_join_sync<'a, Key, Lhs, V1, Rhs, V2, LhsState, RhsState>(
+    lhs: Lhs,
+    rhs: Rhs,
+    lhs_state: &'a mut LhsState,
+    rhs_state: &'a mut RhsState,
+    is_new_tick: bool,
+) -> SymmetricHashJoinEither<'a, Key, V1, V2, Lhs, Rhs, LhsState, RhsState>
+where
+    Key: 'a + Eq + std::hash::Hash + Clone,
+    V1: 'a + Clone,
+    V2: 'a + Clone,
+    Lhs: 'a + for<'ctx> FusedPull<Item = (Key, V1), Meta = (), Ctx<'ctx> = (), CanPend = No>,
+    Rhs: 'a + for<'ctx> FusedPull<Item = (Key, V2), Meta = (), Ctx<'ctx> = (), CanPend = No>,
+    LhsState: HalfJoinState<Key, V1, V2>,
+    RhsState: HalfJoinState<Key, V2, V1>,
+{
+    if is_new_tick {
+        // Drain both inputs first
+        drain_pull_into_state_sync(std::pin::pin!(lhs), lhs_state);
+        drain_pull_into_state_sync(std::pin::pin!(rhs), rhs_state);
+
+        let iter = if lhs_state.len() < rhs_state.len() {
+            NewTickJoinIter::new_lhs_smaller(lhs_state, rhs_state)
+        } else {
+            NewTickJoinIter::new_rhs_smaller(lhs_state, rhs_state)
+        };
+        SymmetricHashJoinEither::Left(pull::iter(iter))
+    } else {
+        SymmetricHashJoinEither::Right(SymmetricHashJoin::new(lhs, rhs, lhs_state, rhs_state))
+    }
+}
+
+/// Synchronous [`drain_pull_into_state`], for pulls which never pend.
+fn drain_pull_into_state_sync<Key, ValBuild, ValProbe, P, State>(
+    mut pull: Pin<&mut P>,
+    state: &mut State,
+) where
+    Key: Eq + std::hash::Hash + Clone,
+    ValBuild: Clone,
+    P: for<'ctx> Pull<Item = (Key, ValBuild), Ctx<'ctx> = (), CanPend = No>,
+    State: HalfJoinState<Key, ValBuild, ValProbe>,
+{
+    while let PullStep::Ready((k, v), _meta) = pull.as_mut().pull(crate::mut_unit()) {
+        state.build(k, Cow::Owned(v));
+    }
+}
+
 /// Helper to drain a Pull into state.
 fn drain_pull_into_state<Key, ValBuild, ValProbe, P, State>(
     mut pull: Pin<&mut P>,
@@ -369,4 +421,65 @@ where
             };
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+    use alloc::vec::Vec;
+
+    use super::{symmetric_hash_join, symmetric_hash_join_sync};
+    use crate::pull::{self, HalfSetJoinState, Pull};
+    use crate::{No, RunSync, poll_sync};
+
+    type State<V1, V2> = HalfSetJoinState<u32, V1, V2>;
+    type Joined = (u32, (&'static str, i32));
+
+    /// Drains a (statically synchronous) join pull into a sorted `Vec`, so results can be
+    /// compared regardless of order. Both `Either` branches of the join are sync here, so the
+    /// `Either` is too, and `collect` runs without a task context.
+    fn sorted(
+        pull: impl for<'ctx> Pull<Item = Joined, Meta = (), Ctx<'ctx> = (), CanPend = No>,
+    ) -> Vec<Joined> {
+        let mut out: Vec<Joined> = pull.collect().run_sync();
+        out.sort();
+        out
+    }
+
+    fn lhs() -> pull::Iter<core::array::IntoIter<(u32, &'static str), 3>> {
+        pull::iter([(1, "a"), (2, "b"), (2, "bb")])
+    }
+    fn rhs() -> pull::Iter<core::array::IntoIter<(u32, i32), 3>> {
+        pull::iter([(2, 20), (3, 30), (1, 10)])
+    }
+
+    /// The sync twin computes the same join as the async original, in both tick modes.
+    #[test]
+    fn sync_matches_async() {
+        for is_new_tick in [true, false] {
+            let (mut l1, mut r1) = (State::default(), State::default());
+            let (mut l2, mut r2) = (State::default(), State::default());
+
+            let via_async = poll_sync(symmetric_hash_join(
+                lhs(),
+                rhs(),
+                &mut l1,
+                &mut r1,
+                is_new_tick,
+            ));
+            let via_sync = symmetric_hash_join_sync(lhs(), rhs(), &mut l2, &mut r2, is_new_tick);
+
+            let expected = alloc::vec![(1, ("a", 10)), (2, ("b", 20)), (2, ("bb", 20))];
+            assert_eq!(
+                expected,
+                sorted(via_async),
+                "async, is_new_tick = {is_new_tick}"
+            );
+            assert_eq!(
+                expected,
+                sorted(via_sync),
+                "sync, is_new_tick = {is_new_tick}"
+            );
+        }
+    }
 }
