@@ -2569,7 +2569,7 @@ impl DfirGraph {
                     ::std::mem::take(&mut __dfir_work_done)
                 };
                 #root::scheduled::context::Dfir::new(
-                    #root::scheduled::context::TickClosureFn::new(__dfir_inline_tick),
+                    #root::scheduled::context::TickClosureAsyncFn::new(__dfir_inline_tick),
                     #df,
                     #meta_graph_arg,
                     #diagnostics_arg,
