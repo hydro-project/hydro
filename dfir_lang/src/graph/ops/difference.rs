@@ -2,8 +2,8 @@ use quote::quote_spanned;
 use syn::parse_quote;
 
 use super::{
-    OperatorCategory, OperatorConstraints, OperatorInstance, OperatorWriteOutput,
-    RANGE_0, RANGE_1, WriteContextArgs,
+    OperatorCategory, OperatorConstraints, OperatorInstance, OperatorWriteOutput, PortIndexValue,
+    PortListSpec, PortPend, RANGE_0, RANGE_1, WriteContextArgs,
 };
 
 /// > 2 input streams of the same type T, 1 output stream of type T
@@ -34,16 +34,17 @@ pub const DIFFERENCE: OperatorConstraints = OperatorConstraints {
     type_args: RANGE_0,
     is_external_input: false,
     flo_type: None,
-    ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { pos, neg })),
+    ports_inn: Some(|| PortListSpec::Fixed(parse_quote! { pos, neg })),
     ports_out: None,
     input_delaytype_fn: |_| None,
     is_async: false,
     port_pend_fn: |port, _is_output| {
-        // The `neg` side is drained into a set up front; the `pos` side streams through it.
-        if port.to_string() == "neg" {
-            super::PortPend::BARRIER
-        } else {
-            super::PortPend::PASSTHROUGH
+        // The `neg` side is drained into a set up front. The `pos` side streams through it under
+        // `'tick` persistence but is drained into a vec (and replayed) under `'static`, so it is
+        // both eager and passthrough.
+        match port {
+            PortIndexValue::Path(path) if path.path.is_ident("neg") => PortPend::BARRIER,
+            _ => PortPend::EAGER_PASSTHROUGH,
         }
     },
     write_fn: |wc @ &WriteContextArgs {
