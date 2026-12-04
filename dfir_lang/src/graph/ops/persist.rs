@@ -60,7 +60,6 @@ pub const PERSIST: OperatorConstraints = OperatorConstraints {
                    inputs,
                    outputs,
                    op_name,
-                   work_fn_async,
                    op_inst:
                        OperatorInstance {
                            generics:
@@ -92,6 +91,7 @@ pub const PERSIST: OperatorConstraints = OperatorConstraints {
             let mut #persistdata_ident = ::std::vec::Vec::<#generic_type>::new();
         };
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> fut});
         let write_iterator = if is_pull {
             let input = &inputs[0];
             quote_spanned! {op_span=>
@@ -101,7 +101,7 @@ pub const PERSIST: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input, |item| {
                         #vec_ident.push(item);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
 
                     fn make_iter<'ctx, Item>(vec: &'ctx [Item]) -> impl 'ctx + ::std::iter::ExactSizeIterator<Item = Item>
                     where
@@ -118,7 +118,7 @@ pub const PERSIST: OperatorConstraints = OperatorConstraints {
                 let #vec_ident = &mut #persistdata_ident;
 
                 let #ident = {
-                    fn constrain_types<'ctx, Psh, Item>(vec: &'ctx mut Vec<Item>, output: Psh, is_new_tick: bool) -> impl 'ctx + #root::dfir_pipes::push::Push<Item, ()>
+                    fn constrain_types<'ctx, Psh, Item>(vec: &'ctx mut Vec<Item>, output: Psh, is_new_tick: bool) -> impl 'ctx + for<'c> #root::dfir_pipes::push::Push<Item, (), Ctx<'c> = Psh::Ctx<'c>, CanPend = Psh::CanPend>
                     where
                         Psh: 'ctx + #root::dfir_pipes::push::Push<Item, ()>,
                         Item: ::std::clone::Clone,

@@ -59,16 +59,15 @@ Acknowledge what it may do with `EmbeddedOutputChannel::new(.., Acknowledgements
     clippy::clone_on_copy
 )]
 pub fn capitalize<
-    'a,
-    __In0: __root_dfir_rs::futures::Stream<Item = std::string::String> + Unpin + 'a,
-    __Out0: FnMut(std::string::String) + 'a,
+    __In0: __root_dfir_rs::futures::Stream<Item = std::string::String> + Unpin,
+    __Out0: FnMut(std::string::String),
 >(
     __inputs: capitalize::EmbeddedInputs<__In0>,
     __outputs: capitalize::EmbeddedOutputs<__Out0>,
 ) -> hydro_lang::runtime_support::dfir_rs::scheduled::context::Dfir<
     impl hydro_lang::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<
         Metrics = (),
-    > + 'a,
+    >,
 > {
     let input = __inputs.input.into_inner();
     let mut output = __outputs.output.into_inner();
@@ -114,8 +113,9 @@ pub fn capitalize<
                         }),
                     );
                     let op_3v1 = __root_dfir_rs::dfir_pipes::push::for_each(&mut output);
-                    __root_dfir_rs::dfir_pipes::pull::Pull::send_push(op_2v1, op_3v1)
-                        .await;
+                    __root_dfir_rs::dfir_pipes::RunSync::run_sync(
+                        __root_dfir_rs::dfir_pipes::pull::Pull::send_push(op_2v1, op_3v1),
+                    );
                     __root_dfir_rs::dfir_pipes::pull::Pull::drain_sync(
                         &mut sg_1v1_node_1v1_stream_fused,
                     );
@@ -129,7 +129,9 @@ pub fn capitalize<
             ::std::mem::take(&mut __dfir_work_done)
         };
         __root_dfir_rs::scheduled::context::Dfir::new(
-            __root_dfir_rs::scheduled::context::TickClosureFn::new(__dfir_inline_tick),
+            __root_dfir_rs::scheduled::context::TickClosureAsyncFn::new(
+                __dfir_inline_tick,
+            ),
             df,
             None,
             None,

@@ -8,8 +8,8 @@ use std::hash::{BuildHasher, Hash};
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::pull::{Pull, PullStep};
+use crate::{Context, No, RunSync};
 
 /// Generalization of fold, reduce, etc.
 pub trait Accumulator<ValAccum, ValIn> {
@@ -168,6 +168,20 @@ where
                 PullStep::Ended(_) => Poll::Ready(()),
             };
         }
+    }
+}
+
+/// Synchronous when the input pull is: see [`RunSync`].
+impl<'a, Prev, Accum, Key, ValAccum, ValIn, S> RunSync
+    for AccumulateAll<'a, Prev, Accum, Key, ValAccum, ValIn, S>
+where
+    Prev: for<'ctx> Pull<Item = (Key, ValIn), Ctx<'ctx> = (), CanPend = No>,
+    Accum: Accumulator<ValAccum, ValIn>,
+    Key: Eq + Hash,
+    S: BuildHasher,
+{
+    fn run_sync(self) -> Self::Output {
+        crate::poll_sync(self)
     }
 }
 

@@ -50,7 +50,6 @@ pub const _LATTICE_FOLD_BATCH: OperatorConstraints = OperatorConstraints {
     write_fn: |wc @ &WriteContextArgs {
                    ident,
                    op_span,
-                   work_fn_async,
                    root,
                    inputs,
                    is_pull,
@@ -79,6 +78,7 @@ pub const _LATTICE_FOLD_BATCH: OperatorConstraints = OperatorConstraints {
         let input = &inputs[0];
         let signal = &inputs[1];
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> fut});
         let write_iterator = {
             quote_spanned! {op_span=>
                 // Eagerly consume input to ensure updated state.
@@ -86,13 +86,13 @@ pub const _LATTICE_FOLD_BATCH: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input, |delta| {
                         let _bool = #root::lattices::Merge::merge(&mut #lattice_ident, delta);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
                 }
 
                 let #signal_ident = {
                     // Short-circuit after first signal message.
                     let fut = #root::dfir_pipes::pull::Pull::next(#signal);
-                    ::std::option::Option::is_some(&#work_fn_async(fut).await)
+                    ::std::option::Option::is_some(&#run_fut)
                 };
 
                 let #ident = #root::dfir_pipes::pull::iter(

@@ -240,7 +240,7 @@ pub fn identity_write_iterator_fn(
         let input = &inputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_input<Pull, Item>(pull: Pull) -> impl #root::dfir_pipes::pull::Pull<Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
+                fn check_input<Pull, Item>(pull: Pull) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Pull::Ctx<'ctx>, Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
                 where
                     Pull: #root::dfir_pipes::pull::Pull<Item = Item>,
                 {
@@ -253,7 +253,7 @@ pub fn identity_write_iterator_fn(
         let output = &outputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_output<Psh, Item>(push: Psh) -> impl #root::dfir_pipes::push::Push<Item, (), CanPend = Psh::CanPend>
+                fn check_output<Psh, Item>(push: Psh) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = Psh::Ctx<'ctx>, CanPend = Psh::CanPend>
                 where
                     Psh: #root::dfir_pipes::push::Push<Item, ()>,
                 {
@@ -298,29 +298,24 @@ pub fn null_write_iterator_fn(
     let iter_type = type_args.first().unwrap_or(&default_type);
 
     if is_pull {
-        quote_spanned! {op_span=>
-            let #ident = #root::dfir_pipes::pull::poll_fn({
-                #(
-                    let mut #inputs = ::std::boxed::Box::pin(#inputs);
-                )*
-                move |_cx| {
-                    // Make sure to poll all `#inputs` to completion.
-                    // NOTE(mingwei): `null()` can only have 0 or 1 inputs, though.
-                    // TODO(mingwei): Do we actually need to poll to completion or can we short-circuit?
-                    #(
-                        let #inputs = #root::dfir_pipes::pull::Pull::pull(
-                            ::std::pin::Pin::as_mut(&mut #inputs),
-                            <_ as #root::dfir_pipes::Context>::from_task(_cx),
-                        );
-                    )*
-                    #(
-                        if let #root::dfir_pipes::pull::PullStep::Pending(_) = #inputs {
-                            return #root::dfir_pipes::pull::PullStep::Pending(#root::dfir_pipes::Yes);
-                        }
-                    )*
-                    #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::Ended(#root::dfir_pipes::Yes)
-                }
-            });
+        // A `null()` source is an empty pull. A pull-positioned `null()` with an input drains the
+        // input (so its side effects still happen) and yields nothing. Neither pends on its own, so
+        // the pull's `Ctx`/`CanPend` are `()`/`No` or the input's, respectively.
+        //
+        // `null()` itself has at most one input; this is also the stand-in codegen for operators
+        // whose own codegen failed, which may have more. Those are simply dropped, since the
+        // dataflow will not compile anyway.
+        match inputs.split_first() {
+            None => quote_spanned! {op_span=>
+                let #ident = #root::dfir_pipes::pull::empty::<#iter_type>();
+            },
+            Some((input, rest)) => quote_spanned! {op_span=>
+                #( let _ = #rest; )*
+                let #ident = #root::dfir_pipes::pull::Pull::filter_map(
+                    #input,
+                    |_item| ::std::option::Option::<#iter_type>::None,
+                );
+            },
         }
     } else {
         quote_spanned! {op_span=>
@@ -510,8 +505,33 @@ pub struct WriteContextArgs<'a> {
     /// Operators may consult these, e.g. to omit their own type-guard helper functions when
     /// [`AsCodeOptions::exclude_type_guards`] is set.
     pub options: &'a AsCodeOptions,
+
+    /// Whether this operator's own eager step (draining an input up front, e.g. `fold`) may
+    /// pend, per [`DfirGraph::op_eager_may_pend`](super::DfirGraph::op_eager_may_pend). When
+    /// `false`, the step's pipeline futures are statically synchronous and should be run via
+    /// [`Self::run_eager`] rather than `.await`ed.
+    pub eager_may_pend: bool,
 }
 impl WriteContextArgs<'_> {
+    /// Emits code running the pipeline future `fut` (e.g. a `Pull::fold` or `Pull::for_each`) to
+    /// completion as this operator's eager step, attributed to the operator's work function for
+    /// profiling.
+    ///
+    /// If the step may pend ([`Self::eager_may_pend`]) this `.await`s the future; otherwise it runs
+    /// it synchronously via `dfir_pipes::RunSync`, whose bounds make the type checker verify that
+    /// the pipeline indeed cannot pend.
+    pub fn run_eager(&self, fut: TokenStream) -> TokenStream {
+        let root = self.root;
+        let op_span = self.op_span;
+        if self.eager_may_pend {
+            let work_fn_async = self.work_fn_async;
+            quote_spanned! {op_span=> #work_fn_async(#fut).await }
+        } else {
+            let work_fn = self.work_fn;
+            quote_spanned! {op_span=> #work_fn(|| #root::dfir_pipes::RunSync::run_sync(#fut)) }
+        }
+    }
+
     /// Generate a (almost certainly) unique identifier with the given suffix.
     ///
     /// Includes the subgraph and node IDs in the generated identifier.

@@ -2022,6 +2022,9 @@ impl DfirGraph {
                                 op_inst,
                                 arguments,
                                 options,
+                                // Whether this operator's own eager step is genuinely
+                                // asynchronous; otherwise it is run synchronously (see `RunSync`).
+                                eager_may_pend: self.op_eager_may_pend(node_id),
                             };
 
                             let write_result =
@@ -2097,7 +2100,7 @@ impl DfirGraph {
                                             #[allow(non_snake_case)]
                                             #[inline(always)]
                                             pub fn #work_fn<Item, Input>(input: Input)
-                                                -> impl #root::dfir_pipes::pull::Pull<Item = Item, Meta = (), CanPend = Input::CanPend, CanEnd = Input::CanEnd>
+                                                -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Input::Ctx<'ctx>, Item = Item, Meta = (), CanPend = Input::CanPend, CanEnd = Input::CanEnd>
                                             where
                                                 Input: #root::dfir_pipes::pull::Pull<Item = Item, Meta = ()>,
                                             {
@@ -2146,7 +2149,7 @@ impl DfirGraph {
                                         let #ident = {
                                             #[allow(non_snake_case)]
                                             #[inline(always)]
-                                            pub fn #work_fn<Item, Psh>(psh: Psh) -> impl #root::dfir_pipes::push::Push<Item, (), CanPend = Psh::CanPend>
+                                            pub fn #work_fn<Item, Psh>(psh: Psh) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = Psh::Ctx<'ctx>, CanPend = Psh::CanPend>
                                             where
                                                 Psh: #root::dfir_pipes::push::Push<Item, ()>
                                             {
@@ -2246,28 +2249,54 @@ impl DfirGraph {
                             .join(push_ident.span())
                             .unwrap_or_else(|| push_ident.span());
                         let root = change_spans(root.clone(), pivot_span);
+                        // The pivot future is `.await`ed only if some stage of the subgraph may
+                        // pend; otherwise it is run synchronously, which the `RunSync` bounds
+                        // verify is sound.
+                        let pivot_may_pend = self.pivot_may_pend(subgraph_id);
                         if options.exclude_type_guards {
                             // `send_push` already carries the same `Item`/`Meta` bounds as the
                             // guard function below, so call it directly.
-                            subgraph_op_iter_code.push(quote_spanned! {pivot_span=>
-                                #root::dfir_pipes::pull::Pull::send_push(#pull_ident, #push_ident).await;
+                            let send_push = quote_spanned! {pivot_span=>
+                                #root::dfir_pipes::pull::Pull::send_push(#pull_ident, #push_ident)
+                            };
+                            subgraph_op_iter_code.push(if pivot_may_pend {
+                                quote_spanned! {pivot_span=> #send_push.await; }
+                            } else {
+                                quote_spanned! {pivot_span=> #root::dfir_pipes::RunSync::run_sync(#send_push); }
                             });
                         } else {
                             let pivot_fn_ident = Ident::new(
                                 &format!("pivot_run_sg_{:?}", subgraph_id.data()),
                                 pivot_span,
                             );
-                            subgraph_op_iter_code.push(quote_spanned! {pivot_span=>
-                                #[inline(always)]
-                                fn #pivot_fn_ident<Pul, Psh, Item>(pull: Pul, push: Psh)
-                                    -> impl ::std::future::Future<Output = ()>
-                                where
-                                    Pul: #root::dfir_pipes::pull::Pull<Item = Item>,
-                                    Psh: #root::dfir_pipes::push::Push<Item, Pul::Meta>,
-                                {
-                                    #root::dfir_pipes::pull::Pull::send_push(pull, push)
+                            subgraph_op_iter_code.push(if pivot_may_pend {
+                                quote_spanned! {pivot_span=>
+                                    #[inline(always)]
+                                    fn #pivot_fn_ident<Pul, Psh, Item>(pull: Pul, push: Psh)
+                                        -> impl ::std::future::Future<Output = ()>
+                                    where
+                                        Pul: #root::dfir_pipes::pull::Pull<Item = Item>,
+                                        Psh: #root::dfir_pipes::push::Push<Item, Pul::Meta>,
+                                    {
+                                        #root::dfir_pipes::pull::Pull::send_push(pull, push)
+                                    }
+                                    (#pivot_fn_ident)(#pull_ident, #push_ident).await;
                                 }
-                                (#pivot_fn_ident)(#pull_ident, #push_ident).await;
+                            } else {
+                                quote_spanned! {pivot_span=>
+                                    #[inline(always)]
+                                    fn #pivot_fn_ident<Pul, Psh, Item>(pull: Pul, push: Psh)
+                                    where
+                                        Pul: #root::dfir_pipes::pull::Pull<Item = Item>,
+                                        Psh: #root::dfir_pipes::push::Push<Item, Pul::Meta>,
+                                        #root::dfir_pipes::pull::SendPush<Pul, Psh>: #root::dfir_pipes::RunSync<Output = ()>,
+                                    {
+                                        #root::dfir_pipes::RunSync::run_sync(
+                                            #root::dfir_pipes::pull::Pull::send_push(pull, push),
+                                        )
+                                    }
+                                    (#pivot_fn_ident)(#pull_ident, #push_ident);
+                                }
                             });
                         }
                     }
@@ -2631,7 +2660,7 @@ impl DfirGraph {
                     ::std::mem::take(&mut __dfir_work_done)
                 };
                 #root::scheduled::context::Dfir::new(
-                    #root::scheduled::context::TickClosureFn::new(__dfir_inline_tick),
+                    #root::scheduled::context::TickClosureAsyncFn::new(__dfir_inline_tick),
                     #df,
                     #meta_graph_arg,
                     #diagnostics_arg,

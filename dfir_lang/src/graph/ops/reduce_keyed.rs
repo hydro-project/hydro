@@ -77,7 +77,6 @@ pub const REDUCE_KEYED: OperatorConstraints = OperatorConstraints {
                    inputs,
                    outputs,
                    is_pull,
-                   work_fn_async,
                    root,
                    op_inst:
                        OperatorInstance {
@@ -136,13 +135,14 @@ pub const REDUCE_KEYED: OperatorConstraints = OperatorConstraints {
                 },
             };
 
+            let run_fut = wc.run_eager(quote_spanned! {op_span=> fut});
             quote_spanned! {op_span=>
                 let mut #hashtable_ident = &mut #singleton_output_ident;
 
                 {
                     #[inline(always)]
                     fn check_input<Prev, K, V>(prev: Prev)
-                        -> impl #root::dfir_pipes::pull::Pull<Item = (K, V), Meta = Prev::Meta, CanPend = Prev::CanPend, CanEnd = Prev::CanEnd>
+                        -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Prev::Ctx<'ctx>, Item = (K, V), Meta = Prev::Meta, CanPend = Prev::CanPend, CanEnd = Prev::CanEnd>
                     where
                         Prev: #root::dfir_pipes::pull::Pull<Item = (K, V)>,
                         K: ::std::clone::Clone,
@@ -168,7 +168,7 @@ pub const REDUCE_KEYED: OperatorConstraints = OperatorConstraints {
                             }
                         }
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
                 }
 
                 #[allow(clippy::disallowed_methods, reason = "FxHasher is deterministic")]

@@ -11,6 +11,8 @@ use std::rc::Rc;
 #[cfg(feature = "build")]
 use dfir_lang::graph::FlatGraphBuilder;
 #[cfg(feature = "build")]
+use dfir_lang::parse::Pipeline;
+#[cfg(feature = "build")]
 use proc_macro2::Span;
 use proc_macro2::TokenStream;
 use quote::ToTokens;
@@ -393,9 +395,35 @@ impl serde::Serialize for DebugInstantiate {
     )
 )]
 pub struct DebugInstantiateFinalized {
-    sink: syn::Expr,
+    sink: NetworkSink,
     source: syn::Expr,
     connect_fn: Option<Box<dyn FnOnce()>>,
+}
+
+/// The sending end of a network channel, as handed to the generated DFIR by a
+/// [`Deploy`] backend, and how the generated code drives
+/// it. See [`Deploy::network_sink`].
+#[derive(Clone, Debug)]
+pub enum NetworkSink {
+    /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
+    /// backpressure (return `Pending`).
+    Sink(syn::Expr),
+    /// A plain `FnMut(Item)` callback: invoked synchronously via `for_each`. Unlike a sink, a
+    /// callback can never pend, so the generated dataflow stays free of async machinery.
+    ///
+    /// The expression is evaluated inside the tick closure on every tick, so to reuse one
+    /// callback across ticks it should be a mutable borrow of a binding declared outside (e.g.
+    /// `&mut callback`), as `for_each` would otherwise take it by value.
+    Callback(syn::Expr),
+}
+
+impl NetworkSink {
+    /// The underlying expression, whichever way it is driven.
+    pub fn expr(&self) -> &syn::Expr {
+        match self {
+            NetworkSink::Sink(expr) | NetworkSink::Callback(expr) => expr,
+        }
+    }
 }
 
 impl From<DebugInstantiateFinalized> for DebugInstantiate {
@@ -648,7 +676,7 @@ pub trait DfirBuilder {
         input_ident: syn::Ident,
         out_ident: &syn::Ident,
         serialize: Option<&DebugExpr>,
-        sink: syn::Expr,
+        sink: NetworkSink,
         source: syn::Expr,
         deserialize: Option<&DebugExpr>,
         external_element_type: Option<&syn::Type>,
@@ -1330,18 +1358,24 @@ impl DfirBuilder for ProdDfirBuilder {
         input_ident: syn::Ident,
         out_ident: &syn::Ident,
         serialize: Option<&DebugExpr>,
-        sink: syn::Expr,
+        sink: NetworkSink,
         source: syn::Expr,
         deserialize: Option<&DebugExpr>,
         _external_element_type: Option<&syn::Type>,
         tag_id: StmtId,
         _networking_info: &crate::networking::NetworkingInfo,
     ) {
+        // A `Sink` may pend, so it is driven by the async `dest_sink`; a callback never pends, so
+        // it is simply called via `for_each`, keeping the sending side synchronous.
+        let sink_op: Pipeline = match sink {
+            NetworkSink::Sink(sink) => parse_quote!(dest_sink(#sink)),
+            NetworkSink::Callback(callback) => parse_quote!(for_each(#callback)),
+        };
         let sender_builder = self.graph_mut(from);
         if let Some(serialize_pipeline) = serialize {
             sender_builder.add_dfir(
                 parse_quote! {
-                    #input_ident -> map(#serialize_pipeline) -> dest_sink(#sink);
+                    #input_ident -> map(#serialize_pipeline) -> #sink_op;
                 },
                 None,
                 // operator tag separates send and receive, which otherwise have the same next_stmt_id
@@ -1350,7 +1384,7 @@ impl DfirBuilder for ProdDfirBuilder {
         } else {
             sender_builder.add_dfir(
                 parse_quote! {
-                    #input_ident -> dest_sink(#sink);
+                    #input_ident -> #sink_op;
                 },
                 None,
                 Some(&format!("send{}", tag_id)),
@@ -1715,7 +1749,7 @@ impl HydroRoot {
                     #[cfg(feature = "tokio")]
                     {
                         *instantiate_fn = DebugInstantiateFinalized {
-                            sink: sink_expr,
+                            sink: NetworkSink::Sink(sink_expr),
                             source: source_expr,
                             connect_fn: Some(connect_fn),
                         }
@@ -1773,7 +1807,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: sink_expr,
+                        sink: D::network_sink(sink_expr),
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -1877,7 +1911,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: sink_expr,
+                        sink: NetworkSink::Sink(sink_expr),
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -2199,15 +2233,9 @@ impl HydroRoot {
 
                 match builders_or_callback {
                     BuildersOrCallback::Builders(graph_builders) => {
-                        let (sink_expr, _) = match instantiate_fn {
-                            DebugInstantiate::Building => (
-                                syn::parse_quote!(DUMMY_SINK),
-                                syn::parse_quote!(DUMMY_SOURCE),
-                            ),
-
-                            DebugInstantiate::Finalized(finalized) => {
-                                (finalized.sink.clone(), finalized.source.clone())
-                            }
+                        let sink_expr: syn::Expr = match instantiate_fn {
+                            DebugInstantiate::Building => syn::parse_quote!(DUMMY_SINK),
+                            DebugInstantiate::Finalized(finalized) => finalized.sink.expr().clone(),
                         };
 
                         graph_builders.create_external_output(
@@ -6719,7 +6747,7 @@ impl HydroNode {
                             BuildersOrCallback::Builders(graph_builders) => {
                                 let (sink_expr, source_expr) = match instantiate_fn {
                                     DebugInstantiate::Building => (
-                                        syn::parse_quote!(DUMMY_SINK),
+                                        NetworkSink::Sink(syn::parse_quote!(DUMMY_SINK)),
                                         syn::parse_quote!(DUMMY_SOURCE),
                                     ),
 
@@ -6761,15 +6789,9 @@ impl HydroNode {
 
                         match builders_or_callback {
                             BuildersOrCallback::Builders(graph_builders) => {
-                                let (_, source_expr) = match instantiate_fn {
-                                    DebugInstantiate::Building => (
-                                        syn::parse_quote!(DUMMY_SINK),
-                                        syn::parse_quote!(DUMMY_SOURCE),
-                                    ),
-
-                                    DebugInstantiate::Finalized(finalized) => {
-                                        (finalized.sink.clone(), finalized.source.clone())
-                                    }
+                                let source_expr: syn::Expr = match instantiate_fn {
+                                    DebugInstantiate::Building => syn::parse_quote!(DUMMY_SOURCE),
+                                    DebugInstantiate::Finalized(finalized) => finalized.source.clone(),
                                 };
 
                                 graph_builders.create_external_source(

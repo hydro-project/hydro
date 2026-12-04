@@ -50,7 +50,6 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    is_pull,
@@ -80,14 +79,21 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
 
         let lhs_accum = &arguments[0];
 
+        let accum_lhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs)
+        });
+        let accum_rhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#rhs, |kv| {
+                #rhs_borrow_ident.push(kv);
+            })
+        });
+
         let write_iterator = match persistences[1] {
             Persistence::Tick => quote_spanned! {op_span=>
                 #lhs_pre_write_iter
 
                 let #ident = {
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs),
-                    ).await;
+                    let () = #accum_lhs;
 
                     #[allow(clippy::clone_on_copy)]
                     #root::dfir_pipes::pull::Pull::filter_map(#rhs, |(k, v2)| #lhs_borrow.get(&k).map(|v1| (k, (v1.clone(), v2.clone()))))
@@ -99,16 +105,10 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
 
                 let #ident = {
                     // Accumulate LHS.
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs),
-                    ).await;
+                    let () = #accum_lhs;
 
                     // Accumulate RHS.
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::Pull::for_each(#rhs, |kv| {
-                            #rhs_borrow_ident.push(kv);
-                        }),
-                    ).await;
+                    let () = #accum_rhs;
 
 
                     #[allow(clippy::clone_on_copy)]

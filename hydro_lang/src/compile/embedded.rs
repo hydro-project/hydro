@@ -55,6 +55,7 @@ use slotmap::SparseSecondaryMap;
 
 use super::deploy_provider::{ClusterSpec, Deploy, ExternalSpec, Node, ProcessSpec, RegisterPort};
 use crate::compile::builder::ExternalPortId;
+use crate::compile::ir::NetworkSink;
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, NetworkHint};
 
@@ -515,9 +516,20 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
             ));
 
         (
-            syn::parse_quote!(__root_dfir_rs::sinktools::for_each(#sink_ident)),
+            syn::parse_quote!(#sink_ident),
             syn::parse_quote!(#source_ident),
         )
+    }
+
+    /// Embedded sending ends are the host's `FnMut(..)` callbacks (see
+    /// [`EmbeddedNetworkOutputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkOutputChannel)),
+    /// which never pend, so they are called directly rather than driven as a `Sink`.
+    ///
+    /// The `*_sink_source` methods return the callback's binding (hoisted into the generated
+    /// function's prologue), so it is borrowed here: the expression is evaluated inside the tick
+    /// closure on every tick, and moving the callback in would consume it on the first tick.
+    fn network_sink(sink: syn::Expr) -> NetworkSink {
+        NetworkSink::Callback(syn::parse_quote!(&mut #sink))
     }
 
     fn o2o_connect(
@@ -565,7 +577,7 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
                 networking_info,
             ));
         (
-            syn::parse_quote!(__root_dfir_rs::sinktools::for_each(#sink_ident)),
+            syn::parse_quote!(#sink_ident),
             syn::parse_quote!(#source_ident),
         )
     }
@@ -615,7 +627,7 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
                 networking_info,
             ));
         (
-            syn::parse_quote!(__root_dfir_rs::sinktools::for_each(#sink_ident)),
+            syn::parse_quote!(#sink_ident),
             syn::parse_quote!(#source_ident),
         )
     }
@@ -665,7 +677,7 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
                 networking_info,
             ));
         (
-            syn::parse_quote!(__root_dfir_rs::sinktools::for_each(#sink_ident)),
+            syn::parse_quote!(#sink_ident),
             syn::parse_quote!(#source_ident),
         )
     }
@@ -1235,7 +1247,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
 
                 for (generic, mem_item) in mem_generic_idents.iter().zip(&mem_items) {
                     extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #mem_item> + Unpin + 'a },
+                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #mem_item> + Unpin },
                     );
                 }
 
@@ -1334,7 +1346,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 for (input, generic) in loc_inputs.iter().zip(input_generic_idents.iter()) {
                     let element_type = &input.element_type;
                     extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #element_type> + Unpin + 'a },
+                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #element_type> + Unpin },
                     );
                 }
 
@@ -1392,7 +1404,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                     let doc = format!("The `{ident}` output (marker type: [`outputs::{ident}`]).");
                     let sink_bound = quote! { FnMut(#element_type) };
                     struct_generics.push(quote! { #generic: #sink_bound });
-                    extra_fn_generics.push(quote! { #generic: #sink_bound + 'a });
+                    extra_fn_generics.push(quote! { #generic: #sink_bound });
                     struct_fields.push(quote! {
                         #[doc = #doc]
                         pub #ident: #root::compile::embedded_runtime::EmbeddedOutputChannel<outputs::#ident, #generic>
@@ -1452,7 +1464,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 } = &channels;
 
                 for (generic, item) in generics.iter().zip(items) {
-                    extra_fn_generics.push(quote! { #generic: FnMut(#item) + 'a });
+                    extra_fn_generics.push(quote! { #generic: FnMut(#item) });
                 }
 
                 net_out_params.push(quote! {
@@ -1518,7 +1530,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
 
                 for (generic, item) in generics.iter().zip(items) {
                     extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #item> + Unpin + 'a },
+                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #item> + Unpin },
                     );
                 }
 
@@ -1567,11 +1579,11 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 .collect();
 
             let dfir_metrics_ty = crate::compile::dfir_metrics_state_type(&as_code_options, &root);
-            let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<Metrics = #dfir_metrics_ty> + 'a> };
+            let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<Metrics = #dfir_metrics_ty>> };
 
             let func = syn::parse_quote! {
                 #[allow(unused, non_snake_case, clippy::suspicious_else_formatting, clippy::clone_on_copy)]
-                pub fn #fn_ident<'a, #(#extra_fn_generics),*>(#(#all_params),*) -> #ret_type {
+                pub fn #fn_ident<#(#extra_fn_generics),*>(#(#all_params),*) -> #ret_type {
                     #(#extra_destructure)*
                     #dfir_tokens
                 }

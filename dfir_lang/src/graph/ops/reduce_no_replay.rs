@@ -35,7 +35,6 @@ pub const REDUCE_NO_REPLAY: OperatorConstraints = OperatorConstraints {
                    context,
                    op_span,
                    work_fn,
-                   work_fn_async,
                    ident,
                    inputs,
                    outputs,
@@ -84,6 +83,7 @@ pub const REDUCE_NO_REPLAY: OperatorConstraints = OperatorConstraints {
             let mut #accumulator_ident = &mut #singleton_output_ident;
         };
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> __fut});
         let write_iterator = if is_pull {
             let input = &inputs[0];
             quote_spanned! {op_span=>
@@ -96,7 +96,7 @@ pub const REDUCE_NO_REPLAY: OperatorConstraints = OperatorConstraints {
                         #foreach_body
                         __was_updated = true;
                     });
-                    let () = #work_fn_async(__fut).await;
+                    let () = #run_fut;
                 }
 
                 let #ident = if __was_updated || #context.current_tick().0 == 0 {

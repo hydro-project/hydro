@@ -3,8 +3,8 @@ use core::task::Poll;
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::pull::{Pull, PullStep};
+use crate::{Context, No, RunSync};
 
 pin_project! {
     /// Future that runs a closure on each item from a pull.
@@ -47,5 +47,34 @@ where
                 PullStep::Ended(_) => Poll::Ready(()),
             };
         }
+    }
+}
+
+/// Synchronous when the input pull is: see [`RunSync`].
+impl<Prev, Func, Item> RunSync for ForEach<Prev, Func>
+where
+    Prev: for<'ctx> Pull<Item = Item, Ctx<'ctx> = (), CanPend = No>,
+    Func: FnMut(Item),
+{
+    fn run_sync(self) -> Self::Output {
+        crate::poll_sync(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use crate::RunSync;
+    use crate::pull::{self, Pull};
+
+    /// `run_sync` visits every item, with no task context.
+    #[test]
+    fn for_each_run_sync() {
+        let mut seen = Vec::new();
+        pull::iter(1..=3).for_each(|x| seen.push(x)).run_sync();
+        assert_eq!(vec![1, 2, 3], seen);
     }
 }

@@ -59,7 +59,8 @@ pub const UNION: OperatorConstraints = OperatorConstraints {
                     #[inline(always)]
                     fn check_inputs<A, B, Item>(
                         a: A, b: B
-                    ) -> impl #root::dfir_pipes::pull::Pull<
+                    ) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<
+                        Ctx<'ctx> = <A::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<B::Ctx<'ctx>>,
                         Item = Item,
                         Meta = A::Meta,
                         CanPend = <A::CanPend as #root::dfir_pipes::Toggle>::Or<B::CanPend>,

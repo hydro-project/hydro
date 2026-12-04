@@ -30,10 +30,9 @@ pub const SORT: OperatorConstraints = OperatorConstraints {
     input_delaytype_fn: |_| None,
     is_async: false,
     port_pend_fn: |_, _| super::PortPend::BARRIER,
-    write_fn: |&WriteContextArgs {
+    write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    outputs,
@@ -43,9 +42,12 @@ pub const SORT: OperatorConstraints = OperatorConstraints {
                _| {
         let write_iterator = if is_pull {
             let input = &inputs[0];
+            let collect_all = wc.run_eager(quote_spanned! {op_span=>
+                #root::dfir_pipes::pull::Pull::collect::<::std::vec::Vec<_>>(#input)
+            });
             quote_spanned! {op_span=>
                 let #ident = {
-                    let mut tmp = #work_fn_async(#root::dfir_pipes::pull::Pull::collect::<::std::vec::Vec<_>>(#input)).await;
+                    let mut tmp = #collect_all;
                     <[_]>::sort_unstable(&mut tmp);
                     #root::dfir_pipes::pull::iter(tmp)
                 };

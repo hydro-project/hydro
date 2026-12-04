@@ -3,9 +3,9 @@ use core::task::Poll;
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::pull::{Pull, PullStep};
 use crate::push::{Push, PushStep};
+use crate::{Context, No, RunSync};
 
 pin_project! {
     /// [`Future`] for pulling from a [`Pull`] and pushing to a [`Push`].
@@ -93,6 +93,18 @@ where
     }
 }
 
+/// Synchronous when both the pull and the push are: see [`RunSync`].
+impl<Pul, Psh, Item, Meta> RunSync for SendPush<Pul, Psh>
+where
+    Pul: for<'ctx> Pull<Item = Item, Meta = Meta, Ctx<'ctx> = (), CanPend = No>,
+    Meta: Copy,
+    Psh: for<'ctx> Push<Item, Meta, Ctx<'ctx> = (), CanPend = No>,
+{
+    fn run_sync(self) -> Self::Output {
+        crate::poll_sync(self)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::task::Waker;
@@ -102,10 +114,10 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::SendPush;
-    use crate::Yes;
     use crate::pull::test_utils::TestPull;
     use crate::push::PushStep;
     use crate::push::test_utils::{PushCall, TestPush};
+    use crate::{RunSync, Yes};
 
     /// `size_hint` is forwarded exactly once from pull to push, even across multiple polls.
     #[test]
@@ -164,5 +176,15 @@ mod tests {
 
         let items: Vec<i32> = send.into_ref().get_ref().push.items();
         assert_eq!(items, vec![0, 1]);
+    }
+
+    /// A statically synchronous pipeline runs to completion without a task context. This is the
+    /// shape of a generated subgraph pivot: a pull into a `for_each` push.
+    #[test]
+    fn send_push_run_sync() {
+        let pull = TestPull::items(0..3);
+        let out = core::cell::RefCell::new(Vec::new());
+        SendPush::new(pull, crate::push::for_each(|x| out.borrow_mut().push(x))).run_sync();
+        assert_eq!(vec![0, 1, 2], out.into_inner());
     }
 }
