@@ -2,8 +2,8 @@ use quote::quote_spanned;
 use syn::parse_quote;
 
 use super::{
-    OperatorCategory, OperatorConstraints, OperatorWriteOutput, RANGE_0,
-    RANGE_1, WriteContextArgs,
+    OperatorCategory, OperatorConstraints, OperatorWriteOutput, PortIndexValue, PortListSpec,
+    PortPend, RANGE_0, RANGE_1, WriteContextArgs,
 };
 
 /// See `join_fused_lhs`
@@ -21,16 +21,17 @@ pub const JOIN_FUSED_RHS: OperatorConstraints = OperatorConstraints {
     type_args: RANGE_0,
     is_external_input: false,
     flo_type: None,
-    ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
+    ports_inn: Some(|| PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
     is_async: false,
     port_pend_fn: |port, _is_output| {
-        // Input `1` is folded up front; input `0` streams through it.
-        if port.to_string() == "1" {
-            super::PortPend::BARRIER
-        } else {
-            super::PortPend::PASSTHROUGH
+        // Input `1` is folded up front. Input `0` streams through it under `'tick` persistence
+        // but is drained into a vec (and replayed) under `'static`, so it is both eager and
+        // passthrough.
+        match port {
+            PortIndexValue::Int(idx) if idx.value == 1 => PortPend::BARRIER,
+            _ => PortPend::EAGER_PASSTHROUGH,
         }
     },
     write_fn: |wc @ &WriteContextArgs {
