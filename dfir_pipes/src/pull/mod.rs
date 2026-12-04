@@ -760,7 +760,7 @@ pub const fn stream_compat<Pul: Pull>(pull: Pul) -> StreamCompat<Pul> {
 
 /// Creates a pull from a `futures::Stream` with a custom waker.
 ///
-/// This variant uses a provided waker function instead of requiring a context.
+/// This variant polls with the borrowed `waker` instead of requiring a context.
 /// When the stream returns `Pending`, this pull treats it as ended (non-blocking).
 pub const fn stream_ready<S>(stream: S, waker: &Waker) -> StreamReady<'_, S>
 where
