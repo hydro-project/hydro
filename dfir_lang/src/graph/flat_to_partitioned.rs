@@ -564,6 +564,9 @@ pub fn partition_graph(flat_graph: DfirGraph) -> Result<DfirGraph, PartitionErro
     // Mark tick-boundary handoffs for double-buffering.
     mark_tick_boundary_handoffs(&mut partitioned_graph, &tick_edges);
 
+    // Asynchrony analysis: which pivots and eager operator steps may pend.
+    partitioned_graph.compute_pend();
+
     Ok(partitioned_graph)
 }
 
