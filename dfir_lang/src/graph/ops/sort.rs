@@ -28,6 +28,8 @@ pub const SORT: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |&WriteContextArgs {
                    root,
                    op_span,
