@@ -157,7 +157,7 @@ pub const DEMUX_ENUM: OperatorConstraints = OperatorConstraints {
                     )*
                 );
                 let #ident = {
-                    fn demux_enum_guard<Item, Outputs>(outputs: Outputs) -> impl #root::dfir_pipes::push::Push<Item, ()>
+                    fn demux_enum_guard<Item, Outputs>(outputs: Outputs) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = <Item as #root::util::demux_enum::DemuxEnumPush<Outputs, ()>>::Ctx<'ctx>, CanPend = <Item as #root::util::demux_enum::DemuxEnumPush<Outputs, ()>>::CanPend>
                     where
                         Item: #root::util::demux_enum::DemuxEnumPush<Outputs, ()>,
                     {

@@ -88,7 +88,8 @@ pub const LATTICE_BIMORPHISM: OperatorConstraints = OperatorConstraints {
                     func: Func,
                     lhs_state: &'a LhsState,
                     rhs_state: &'a RhsState,
-                ) -> impl #root::dfir_pipes::pull::Pull<
+                ) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<
+                    Ctx<'ctx> = <LhsPull::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<RhsPull::Ctx<'ctx>>,
                     Item = Output,
                     Meta = (),
                     CanPend = <LhsPull::CanPend as #root::dfir_pipes::Toggle>::Or<RhsPull::CanPend>,
