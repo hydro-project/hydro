@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1796267453530,
+  "lastUpdate": 1796360409408,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -328031,6 +328031,214 @@
             "name": "raft_bench",
             "value": 1457094.4,
             "range": "± 32574.97",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel",
+            "email": "mingwei.samuel@gmail.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "1cd8dde68574217b9c9bcd3f5492ef927df1e68a",
+          "message": "perf(dfir_rs)!: split `TickClosure` into sync/async traits, add allocation-free `DfirErasedSync`, fix #3232 (#3397)\n\nGives embedders a nameable, zero-overhead type to store a generated\ngraph in, and sets up a no-async codegen path. Resolves #3232.\n\n## What\n\n`TickClosure` is now a small hierarchy:\n\n| Trait | Provides | `Dfir` runners it unlocks |\n|---|---|---|\n| `TickClosure` (base) | `type Metrics` | none — metadata only\n(`meta_graph`, `metrics`, …) |\n| `TickClosureSync: TickClosure` | `call_tick_sync` | `run_tick_sync`,\n`run_available_sync` |\n| `TickClosureAsync: TickClosure` | `call_tick` | `run_tick`,\n`run_available`, `run` |\n| `TickClosureBoth: Sync + Async` | blanket impl | all — what generated\ngraphs return |\n\nand there are three type-erasure options, each with a vtable carrying\nonly what it supports, so erasing for one kind of runner doesn't\ninstantiate the other:\n\n| | Type | Per tick |\n|---|---|---|\n| `into_erased_sync()` | `DfirErasedSync<M>` | one vtable call, **no\nallocation** |\n| `into_erased_async()` | `DfirErasedAsync<M>` | one vtable call + boxed\nfuture (sim uses this) |\n| `into_erased()` | `DfirErased<M>` | both available |\n\n## Why\n\nPreviously `DfirErased` was the only nameable type, and its sync path\nwent through the boxed async future — one heap allocation per tick.\nDownstream embedders worked around this with a hand-rolled one-method\n`dyn` trait over `Dfir<impl TickClosure>` (see #3232). `DfirErasedSync`\nnow matches that at identical cost: the sync path pins and polls the\ntick future on the stack on the concrete side of the vtable, so nothing\nescapes to the heap.\n\nThe sync/async split also paves the way for **no-async codegen**: a\ndataflow whose pipelines are all `CanPend = No` can implement\n`TickClosureSync` directly as a plain `FnMut`, dropping the `async`\nstate machine (and its dead suspend points) from the generated tick\nentirely.\n\n## Breaking\n\n- `impl TickClosure for T` → implement `TickClosure` (Metrics) plus the\nsub-traits.\n- Functions returning a runnable graph should write `impl\nTickClosureBoth<Metrics = ..>`; `impl TickClosure` still compiles but\nonly exposes metadata accessors. Embedded/trybuild codegen,\n`sim::panic_guard`, and benches are updated.\n\n## Tests\n\n- `dfir_rs/tests/erased_sync_no_alloc.rs`: counting global allocator\nasserts **0 allocations** over 1000 `DfirErasedSync::run_available_sync`\ncalls (fails with 1000 against the old path).\n- `hydro_test_embedded`: reproduces the #3232 scenario — a struct lazily\nowning `Option<DfirErasedSync<()>>`, coerced to `'static`, no `unsafe`.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-03T19:42:28Z",
+          "url": "https://github.com/hydro-project/hydro/commit/1cd8dde68574217b9c9bcd3f5492ef927df1e68a"
+        },
+        "date": 1796360409334,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 218638,
+            "range": "± 9088",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 3600180,
+            "range": "± 23910",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 3904671,
+            "range": "± 13370",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 12420,
+            "range": "± 893",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 11941838,
+            "range": "± 1123279",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 1222095,
+            "range": "± 120102",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 1261376,
+            "range": "± 126094",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 47182953,
+            "range": "± 820016",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 3580437,
+            "range": "± 32960",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 32526976,
+            "range": "± 248258",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 3415918,
+            "range": "± 28787",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 3908371,
+            "range": "± 21051",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 37511316,
+            "range": "± 167611",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 6515,
+            "range": "± 255",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 21635,
+            "range": "± 129",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 6644,
+            "range": "± 208",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 7124,
+            "range": "± 45",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 452507,
+            "range": "± 4015",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 53426,
+            "range": "± 1650",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 45929,
+            "range": "± 371",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 25012,
+            "range": "± 1492",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 5317,
+            "range": "± 83",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1761,
+            "range": "± 46",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 79424,
+            "range": "± 476",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 83768,
+            "range": "± 944",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 6328,
+            "range": "± 34",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 17687,
+            "range": "± 327",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 17810,
+            "range": "± 259",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 5083,
+            "range": "± 48",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 284540,
+            "range": "± 431.74",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1242867.2,
+            "range": "± 15827.08",
             "unit": "ops/s"
           }
         ]
