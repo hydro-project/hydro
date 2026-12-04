@@ -80,6 +80,8 @@ pub const FOLD_KEYED: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    op_span,
                    work_fn_async,

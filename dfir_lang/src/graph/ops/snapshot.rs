@@ -70,6 +70,8 @@ pub const SNAPSHOT: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     // Same as batch() — identity in inline codegen. The retention behavior comes from the
     // handoff feeding this operator being declared outside the tick closure as a single
     // last-write-wins `Option<T>` cell (rather than a tick-local bump-allocated vec), so the

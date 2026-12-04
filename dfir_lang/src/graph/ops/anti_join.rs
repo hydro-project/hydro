@@ -37,6 +37,15 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { pos, neg })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |port, _is_output| {
+        // The `neg` side is drained into a set up front; the `pos` side streams through it.
+        if port.to_string() == "neg" {
+            super::PortPend::BARRIER
+        } else {
+            super::PortPend::PASSTHROUGH
+        }
+    },
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,

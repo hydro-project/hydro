@@ -78,8 +78,70 @@ pub struct OperatorConstraints {
 
     /// Determines if this input must be preceeded by a stratum barrier.
     pub input_delaytype_fn: fn(&PortIndexValue) -> Option<DelayType>,
+    /// Whether the operator's own pipe stage may pend regardless of its ports, because it polls
+    /// a future, stream or sink (`dest_sink*`, `resolve_futures*`, `*_blocking`,
+    /// `scan_async_blocking`). Such an operator makes its subgraph's pivot asynchronous on its
+    /// own; see [`PortPend`] for how asynchrony flows through the other operators.
+    pub is_async: bool,
+    /// How asynchrony flows through each port of the operator, toward its subgraph's pivot. Called
+    /// with `(port, is_output)`; see [`PortPend`]. The analysis consults the input ports of
+    /// pull-position operators and the output ports of push-position operators.
+    pub port_pend_fn: fn(&PortIndexValue, bool) -> PortPend,
     /// The operator's codegen. Returns code that is emited is several different locations. See [`OperatorWriteOutput`].
     pub write_fn: WriteFn,
+}
+
+/// How asynchrony ("may this pend?") flows through one port of an operator, toward the pivot of
+/// its subgraph. Returned by [`OperatorConstraints::port_pend_fn`].
+///
+/// Pending-ness originates at operators which are [`OperatorConstraints::is_async`] and flows
+/// toward the pivot of the subgraph: forward along the pull side (an upstream pull that pends makes
+/// the downstream pull pend) and backward along the push side (a downstream push that pends makes
+/// the upstream push pend, as backpressure). The two flags say how an operator transmits that flow
+/// through a given port:
+///
+/// - `propagates`: pending at this port is visible on the operator's pivot side. The port is
+///   consumed lazily, as the pivot pulls or pushes. (`map`, `filter`, `union` inputs; `tee`
+///   outputs.)
+/// - `eager`: the operator consumes this port eagerly, up front, before producing anything, so
+///   the operator's own step (an `.await` in the generated code) pends iff this port does.
+///   (`fold`, `sort`, `anti_join`'s `neg` side.)
+///
+/// All four combinations are meaningful: [`Self::PASSTHROUGH`], [`Self::BARRIER`] (an eager
+/// operator is a synchrony boundary: whatever came in, its output is synchronous),
+/// [`Self::EAGER_PASSTHROUGH`] (`join`: drained at the start of a tick, streamed afterwards), and
+/// `{ propagates: false, eager: false }` (the port does not affect asynchrony).
+///
+/// Only over-approximation is safe: claiming pending where there is none costs an unneeded
+/// `.await`, while claiming synchrony where a stage can pend is a type error when the generated
+/// code runs the stage synchronously (see `dfir_pipes::RunSync`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PortPend {
+    /// Pending at this port is visible on the operator's pivot side.
+    pub propagates: bool,
+    /// The operator consumes this port eagerly, so its own step pends iff this port does.
+    pub eager: bool,
+}
+
+impl PortPend {
+    /// Consumed lazily and passed through: pending at this port reaches the pivot side. The
+    /// default for streaming operators.
+    pub const PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: false,
+    };
+    /// Consumed eagerly, up front: the operator's own step pends iff this port does, and nothing
+    /// of it reaches the pivot side. Accumulators such as `fold` and `sort`.
+    pub const BARRIER: Self = Self {
+        propagates: false,
+        eager: true,
+    };
+    /// Consumed eagerly *and* passed through: `join`, which drains its inputs at the start of a
+    /// tick and streams them afterwards.
+    pub const EAGER_PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: true,
+    };
 }
 
 /// Type alias for [`OperatorConstraints::write_fn`]'s type.
@@ -660,4 +722,111 @@ pub enum FloType {
     WindowingEager,
     /// An un-windowing operator, for moving data out of a loop context.
     Unwindowing,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The operators which may pend on their own. Pinned so that adding an operator that polls a
+    /// future, stream or sink without flagging it is caught here rather than by the generated code
+    /// of some unlucky dataflow (which would then wrongly be run synchronously).
+    #[test]
+    fn is_async_operators() {
+        let mut actual: Vec<_> = OPERATORS
+            .iter()
+            .filter(|op| op.is_async)
+            .map(|op| op.name)
+            .collect();
+        actual.sort_unstable();
+        assert_eq!(
+            [
+                "dest_file",
+                "dest_sink",
+                "dest_sink_serde",
+                "flat_map_stream_blocking",
+                "flatten_stream_blocking",
+                "resolve_futures",
+                "resolve_futures_blocking",
+                "resolve_futures_blocking_ordered",
+                "resolve_futures_ordered",
+                "scan_async_blocking",
+            ],
+            *actual
+        );
+    }
+
+    /// Every input port whose [`PortPend`] is not the default [`PortPend::PASSTHROUGH`]: the
+    /// eager (accumulating) operators and which of their ports they drain up front. Ports are the
+    /// operator's fixed input ports, or `[]` for operators with unnamed ports.
+    #[test]
+    fn eager_input_ports() {
+        let mut actual = Vec::new();
+        for op in OPERATORS {
+            let ports: Vec<PortIndexValue> = match op.ports_inn.map(|f| f()) {
+                Some(PortListSpec::Fixed(ports)) => ports.into_iter().map(Into::into).collect(),
+                Some(PortListSpec::Variadic) | None => vec![PortIndexValue::Elided(None)],
+            };
+            for port in ports {
+                let pend = (op.port_pend_fn)(&port, false);
+                let kind = match pend {
+                    PortPend::PASSTHROUGH => continue,
+                    PortPend::BARRIER => "barrier",
+                    PortPend::EAGER_PASSTHROUGH => "eager passthrough",
+                    _ => "inert",
+                };
+                let port = match port {
+                    PortIndexValue::Elided(_) => "[]".to_owned(),
+                    port => format!("[{port}]"),
+                };
+                actual.push(format!("{}{} {}", op.name, port, kind));
+            }
+        }
+        actual.sort_unstable();
+        assert_eq!(
+            [
+                "_lattice_fold_batch[input] barrier",
+                "_lattice_fold_batch[signal] barrier",
+                "_lattice_join_fused_join[0] barrier",
+                "_lattice_join_fused_join[1] barrier",
+                "anti_join[neg] barrier",
+                "cross_join[0] eager passthrough",
+                "cross_join[1] eager passthrough",
+                "cross_join_multiset[0] barrier",
+                "cross_join_multiset[1] barrier",
+                "defer_signal[input] barrier",
+                "defer_signal[signal] barrier",
+                "difference[neg] barrier",
+                "fold[] barrier",
+                "fold_keyed[] barrier",
+                "fold_no_replay[] barrier",
+                "join[0] eager passthrough",
+                "join[1] eager passthrough",
+                "join_fused[0] barrier",
+                "join_fused[1] barrier",
+                "join_fused_lhs[0] barrier",
+                "join_fused_rhs[1] barrier",
+                "join_multiset[0] eager passthrough",
+                "join_multiset[1] eager passthrough",
+                "join_multiset_half[build] barrier",
+                "join_multiset_half[probe] barrier",
+                "lattice_fold[] barrier",
+                "lattice_reduce[] barrier",
+                "persist[] barrier",
+                "reduce[] barrier",
+                "reduce_keyed[] barrier",
+                "reduce_no_replay[] barrier",
+                "resolve_futures[] barrier",
+                "resolve_futures_blocking[] barrier",
+                "resolve_futures_blocking_ordered[] barrier",
+                "resolve_futures_ordered[] barrier",
+                "sort[] barrier",
+                "sort_by_key[] barrier",
+                "zip[0] barrier",
+                "zip[1] barrier",
+            ]
+            .map(str::to_owned),
+            *actual
+        );
+    }
 }

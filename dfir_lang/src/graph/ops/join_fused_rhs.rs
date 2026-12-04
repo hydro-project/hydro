@@ -24,6 +24,15 @@ pub const JOIN_FUSED_RHS: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |port, _is_output| {
+        // Input `1` is folded up front; input `0` streams through it.
+        if port.to_string() == "1" {
+            super::PortPend::BARRIER
+        } else {
+            super::PortPend::PASSTHROUGH
+        }
+    },
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
