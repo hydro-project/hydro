@@ -40,6 +40,8 @@ pub const BATCH_EAGER: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     // Same as batch() — identity in inline codegen. The loop-gate logic (see `emit_loop_gate`)
     // uses the `WindowingEager` flo type to force the loop to fire unconditionally.
     write_fn: |wc @ &WriteContextArgs { .. }, _diagnostics| {

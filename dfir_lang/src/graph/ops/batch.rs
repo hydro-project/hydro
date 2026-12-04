@@ -35,6 +35,8 @@ pub const BATCH: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     // Scheduler automatically handles the batching of values as this is a `OperatorCategory::Windowing` operator.
     // In inline codegen, batch() is identity — the loop boundary handoff provides the buffering/gating.
     write_fn: |wc @ &WriteContextArgs { .. }, _diagnostics| {

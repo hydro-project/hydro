@@ -38,6 +38,8 @@ pub const BATCH_LAZY: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     // Same as batch() — identity in inline codegen.
     write_fn: |wc @ &WriteContextArgs { .. }, _diagnostics| {
         let write_iterator = identity_write_iterator_fn(wc);

@@ -55,6 +55,8 @@ pub const DEMUX_ENUM: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: Some(|| PortListSpec::Variadic),
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,

@@ -37,6 +37,8 @@ pub const DEFER_SIGNAL: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { input, signal })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    ident,
