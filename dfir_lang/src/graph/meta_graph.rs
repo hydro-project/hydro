@@ -1204,9 +1204,13 @@ impl DfirGraph {
     }
 
     /// Emit this graph as runnable Rust source code tokens that execute inline.
-    /// Generates a flat `async move |df: &mut Context|` closure where subgraph
+    /// Generates a flat `move |df: &mut Context|` closure where subgraph
     /// blocks are inlined in topological order, using local `Vec<T>` buffers
     /// instead of runtime handoffs. Each call to the closure runs one tick.
+    ///
+    /// The closure is `async` only if some operator in the graph may suspend
+    /// (see [`Self::may_pend`]); otherwise it is a plain `FnMut` and every
+    /// pipeline future in it is run synchronously via `dfir_pipes::RunSync`.
     ///
     /// The generated code block evaluates to a `Dfir` instance wrapping the
     /// closure. Operator prologues run at construction time on the `Context`
@@ -1448,6 +1452,12 @@ impl DfirGraph {
 
         // 2. Collect per-subgraph recv & send handoffs.
         let subgraph_handoffs = self.helper_collect_subgraph_handoffs();
+
+        // Whether any future in the dataflow may genuinely suspend. If not, the tick is emitted as
+        // a plain `FnMut` closure rather than an `async` one: with every pipeline future already
+        // run via `RunSync`, nothing in the body needs an `.await`, and dropping the `async`
+        // removes the generator state machine around it. See [`Self::may_pend`].
+        let tick_may_pend = self.may_pend();
 
         // 3. Use pre-computed subgraph topological order.
         let all_subgraphs: Vec<_> = self
@@ -2351,26 +2361,37 @@ impl DfirGraph {
                 };
 
                 let run_sg = if options.include_metrics_tracking {
-                    // When metrics are tracked, the subgraph body must be wrapped in an `async`
-                    // block so it can be individually instrumented (poll/idle durations).
+                    // When metrics are tracked, the subgraph body is wrapped so it can be
+                    // individually instrumented: as an `async` block whose polls are timed, or,
+                    // in a synchronous tick, as a closure timed as a single poll.
+                    let instrumented = if tick_may_pend {
+                        quote! {
+                            #root::scheduled::metrics::InstrumentSubgraph::new(
+                                async { #sg_body },
+                                sg_metrics,
+                            ).await;
+                        }
+                    } else {
+                        quote! {
+                            #root::scheduled::metrics::instrument_subgraph_sync(
+                                sg_metrics,
+                                || { #sg_body },
+                            );
+                        }
+                    };
                     quote! {
                         // Instrument w/ the subgraph metrics.
                         let sg_metrics = &__dfir_metrics.subgraphs[
                             #root::slotmap::KeyData::from_ffi(#sg_metrics_ffi).into()
                         ];
-                        #root::scheduled::metrics::InstrumentSubgraph::new(
-                            async { #sg_body },
-                            sg_metrics,
-                        ).await;
+                        #instrumented
                         #root::scheduled::metrics::MetricCell::add(&sg_metrics.total_run_count, 1);
 
                         // Update send (output) handoff metrics.
                         #( #send_metrics_code )*
                     }
                 } else {
-                    // Otherwise, run the subgraph body inline. We are already in an `async`
-                    // context (the tick closure), so there is no need for an intermediate
-                    // `async` block which is immediately `.await`ed.
+                    // Otherwise, run the subgraph body inline: no intermediate block needed.
                     sg_body
                 };
 
@@ -2530,6 +2551,17 @@ impl DfirGraph {
             })
             .collect();
 
+        // The tick closure is `async` only if something in it may suspend; see `tick_may_pend`.
+        let (asyncness, tick_closure_fn, await_holding_allow) = if tick_may_pend {
+            (
+                quote! { async },
+                quote! { TickClosureAsyncFn },
+                quote! { , clippy::await_holding_refcell_ref },
+            )
+        } else {
+            (quote! {}, quote! { TickClosureSyncFn }, quote! {})
+        };
+
         // Prologues and buffer declarations persist across ticks (outside the closure).
         // Subgraph blocks run each tick (inside the closure).
         let code = quote! {
@@ -2564,8 +2596,8 @@ impl DfirGraph {
                 // start false (from take()) and are set true by recv port code
                 // if any handoff buffer has data.
                 let mut __dfir_work_done = true;
-                #[allow(unused_qualifications, unused_mut, unused_variables, clippy::await_holding_refcell_ref, clippy::deref_addrof)]
-                let __dfir_inline_tick = async move |#df: &mut #root::scheduled::context::Context<#context_metrics_ty>| {
+                #[allow(unused_qualifications, unused_mut, unused_variables, clippy::deref_addrof #await_holding_allow)]
+                let __dfir_inline_tick = #asyncness move |#df: &mut #root::scheduled::context::Context<#context_metrics_ty>| {
                     // Reset arena between ticks (start-of-tick)
                     #bump_ident.reset();
 
@@ -2594,7 +2626,7 @@ impl DfirGraph {
                     ::std::mem::take(&mut __dfir_work_done)
                 };
                 #root::scheduled::context::Dfir::new(
-                    #root::scheduled::context::TickClosureAsyncFn::new(__dfir_inline_tick),
+                    #root::scheduled::context::#tick_closure_fn::new(__dfir_inline_tick),
                     #df,
                     #meta_graph_arg,
                     #diagnostics_arg,

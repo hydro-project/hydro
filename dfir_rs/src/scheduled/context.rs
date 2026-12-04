@@ -931,4 +931,29 @@ mod tests {
         let mut erased = counting_sync_dfir().into_erased();
         erased.run_available().await;
     }
+
+    /// The async adapter of a sync closure must do its work in `poll`, not when the future is
+    /// created, so wrappers that guard or instrument polling observe it.
+    #[test]
+    fn sync_fn_call_tick_is_lazy() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut tick = TickClosureSyncFn::new(|_ctx: &mut Context<()>| {
+            calls.set(calls.get() + 1);
+            true
+        });
+        let mut ctx = Context::new();
+
+        drop(tick.call_tick(&mut ctx));
+        assert_eq!(
+            0,
+            calls.get(),
+            "constructing the future must not run the tick"
+        );
+
+        let waker = std::task::Waker::noop();
+        let mut cx = std::task::Context::from_waker(waker);
+        let fut = std::pin::pin!(tick.call_tick(&mut ctx));
+        assert_eq!(std::task::Poll::Ready(true), fut.poll(&mut cx));
+        assert_eq!(1, calls.get());
+    }
 }
