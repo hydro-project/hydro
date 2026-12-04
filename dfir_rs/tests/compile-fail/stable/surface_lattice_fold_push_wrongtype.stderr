@@ -11,7 +11,7 @@ error[E0277]: the trait bound `impl dfir_pipes::push::Push<SetUnion<_>, (), CanP
             `FoldKeyed<&mut HashMap<K, Acc, S>, InitFn, CombFn, Next, K, V, Acc>` implements `dfir_pipes::push::Push<(K, V), ()>`
             `Persist<Psh, Buf>` implements `dfir_pipes::push::Push<Item, ()>`
             `ReduceKeyed<&mut HashMap<K, V, S>, ReduceFn, Next, K, V>` implements `dfir_pipes::push::Push<(K, V), ()>`
-            `ResolveFutures<Psh, Queue, QueueInner>` implements `dfir_pipes::push::Push<Fut, ()>`
+            `ResolveFutures<'_, Psh, Queue, QueueInner>` implements `dfir_pipes::push::Push<Fut, ()>`
             `Sort<Item, Next>` implements `dfir_pipes::push::Push<Item, ()>`
             `StatePush<'a, Item, MappingFn, ItemsPsh, StatePsh, Lat>` implements `dfir_pipes::push::Push<Item, ()>`
           and $N others
