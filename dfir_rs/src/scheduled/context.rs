@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::task::Wake;
+use std::task::{Wake, Waker};
 
 #[cfg(feature = "meta")]
 use dfir_lang::diagnostic::{Diagnostic, Diagnostics, SerdeSpan};
@@ -76,6 +76,10 @@ pub struct Context<M: MetricsState = DfirMetrics> {
     /// Coordinates waking between [`Context`] (inside the tick closure) and [`Dfir`]
     /// (the external runner). Shared via `Arc` between both. Implements [`Wake`].
     wake_state: Arc<WakeState>,
+    /// [`Waker`] over `wake_state`, built once at construction. Operators poll external
+    /// streams every subgraph run, so [`Self::waker`] lends this out by reference instead of
+    /// cloning the `Arc` per poll.
+    waker: Waker,
     /// Live-updating DFIR runtime metrics via atomics (`Arc<DfirMetrics>`), or `()`
     /// when metrics are not tracked.
     metrics: M::Handle,
@@ -119,9 +123,12 @@ impl Context<DfirMetrics> {
 
 impl<M: MetricsState> Context<M> {
     fn with_metrics_handle(metrics: M::Handle) -> Self {
+        let wake_state = Arc::<WakeState>::default();
+        let waker = Waker::from(Arc::clone(&wake_state));
         Self {
             current_tick: TickInstant::default(),
-            wake_state: Arc::default(),
+            wake_state,
+            waker,
             metrics,
             #[cfg(feature = "tokio")]
             tasks_to_spawn: Vec::new(),
@@ -163,8 +170,11 @@ impl<M: MetricsState> Context<M> {
     }
 
     /// Returns a waker that signals external data has arrived.
-    pub fn waker(&self) -> std::task::Waker {
-        std::task::Waker::from(self.wake_state.clone())
+    ///
+    /// The waker is built once per `Context` and lent out, so polling an external stream each
+    /// subgraph run costs no `Arc` clone. Call [`Waker::clone`] to obtain an owned copy.
+    pub fn waker(&self) -> &Waker {
+        &self.waker
     }
 
     /// Increments the tick counter.
@@ -291,7 +301,7 @@ impl<T: TickClosureSync + TickClosureAsync + ?Sized> TickClosureBoth for T {}
 /// [`TickClosureSync`] implementation that is async underneath.
 fn poll_tick_sync(fut: impl Future<Output = bool>) -> bool {
     let mut fut = std::pin::pin!(fut);
-    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    let mut cx = std::task::Context::from_waker(Waker::noop());
     match fut.as_mut().poll(&mut cx) {
         std::task::Poll::Ready(result) => result,
         std::task::Poll::Pending => {

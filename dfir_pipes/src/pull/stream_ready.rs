@@ -10,32 +10,32 @@ use crate::pull::{Pull, PullStep};
 use crate::{No, Yes};
 
 pin_project! {
-    /// A `Pull` implementation that wraps a `Stream` and a `Waker`.
+    /// A `Pull` implementation that wraps a `Stream` and a borrowed `Waker`.
     ///
     /// Converts a `Stream` into a non-blocking `Pull` by polling with the provided waker.
     /// If the stream returns `Pending`, this pull treats it as ended (non-blocking).
     #[must_use = "`Pull`s do nothing unless polled"]
     #[derive(Clone, Debug)]
-    pub struct StreamReady<S> {
+    pub struct StreamReady<'w, S> {
         #[pin]
         stream: S,
-        waker: Waker,
+        waker: &'w Waker,
     }
 }
 
-impl<S> StreamReady<S>
+impl<'w, S> StreamReady<'w, S>
 where
     Self: Pull,
 {
-    /// Create a new `StreamReady` from the given stream and waker function.
-    pub(crate) const fn new(stream: S, waker: Waker) -> Self {
+    /// Create a new `StreamReady` from the given stream and borrowed waker.
+    pub(crate) const fn new(stream: S, waker: &'w Waker) -> Self {
         Self { stream, waker }
     }
 }
 
 /// `StreamReady` uses its own waker, so it ignores the context parameter.
 /// It implements `Pull` with `Ctx = ()`.
-impl<S> Pull for StreamReady<S>
+impl<S> Pull for StreamReady<'_, S>
 where
     S: Stream,
 {

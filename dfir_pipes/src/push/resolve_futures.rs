@@ -17,23 +17,23 @@ pin_project! {
     /// `Queue` is expected to be either [`futures_util::stream::FuturesOrdered`] or [`futures_util::stream::FuturesUnordered`]
     /// (or a mutable reference thereof).
     #[must_use = "`Push`es do nothing unless items are pushed into them"]
-pub struct ResolveFutures<Psh, Queue, QueueInner> {
+pub struct ResolveFutures<'w, Psh, Queue, QueueInner> {
         #[pin]
         push: Psh,
         queue: Queue,
         // If `Some`, this waker will schedule future ticks, so all futures should be driven
         // by it. If `None`, the subgraph execution should block until all futures are resolved.
-        subgraph_waker: Option<Waker>,
+        subgraph_waker: Option<&'w Waker>,
 
         _phantom: PhantomData<QueueInner>,
     }
 }
 
-impl<Psh, Queue, QueueInner> ResolveFutures<Psh, Queue, QueueInner> {
+impl<'w, Psh, Queue, QueueInner> ResolveFutures<'w, Psh, Queue, QueueInner> {
     /// Create with the given queue and following push.
     ///
     /// If `subgraph_waker` is `Some`, the queue will be polled with this waker.
-    pub(crate) const fn new<Fut>(queue: Queue, subgraph_waker: Option<Waker>, push: Psh) -> Self
+    pub(crate) const fn new<Fut>(queue: Queue, subgraph_waker: Option<&'w Waker>, push: Psh) -> Self
     where
         Psh: Push<Fut::Output, ()>,
         Queue: BorrowMut<QueueInner>,
@@ -67,7 +67,7 @@ impl<Psh, Queue, QueueInner> ResolveFutures<Psh, Queue, QueueInner> {
                     .poll_ready(crate::Context::from_task(ctx))
             );
 
-            let poll_result = if let Some(w) = this.subgraph_waker.as_ref() {
+            let poll_result = if let Some(w) = *this.subgraph_waker {
                 Stream::poll_next(
                     Pin::new(this.queue.borrow_mut()),
                     &mut Context::<'_>::from_waker(w),
@@ -99,7 +99,7 @@ impl<Psh, Queue, QueueInner> ResolveFutures<Psh, Queue, QueueInner> {
 }
 
 // TODO(mingwei): support arbitrary metadata
-impl<Psh, Queue, QueueInner, Fut> Push<Fut, ()> for ResolveFutures<Psh, Queue, QueueInner>
+impl<Psh, Queue, QueueInner, Fut> Push<Fut, ()> for ResolveFutures<'_, Psh, Queue, QueueInner>
 where
     Psh: Push<Fut::Output, ()>,
     Queue: BorrowMut<QueueInner>,
@@ -118,7 +118,7 @@ where
         let this = self.project();
         this.queue.borrow_mut().extend(core::iter::once(item));
 
-        if let Some(waker) = this.subgraph_waker.as_ref() {
+        if let Some(waker) = *this.subgraph_waker {
             // If `subgraph_waker` is `Some`:
             // We MUST poll the queue stream to ensure that the futures begin.
             // We use `this.subgraph_waker` to poll the queue stream, which means the futures are driven

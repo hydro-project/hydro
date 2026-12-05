@@ -456,11 +456,11 @@ where
 ///
 /// `Queue` is generally expected to be either `futures_util::stream::FuturesUnordered`
 /// or `futures_util::stream::FuturesOrdered`.
-pub const fn resolve_futures_state<Queue, Fut, Next>(
-    queue: &mut Queue,
-    subgraph_waker: Option<Waker>,
+pub const fn resolve_futures_state<'q, 'w, Queue, Fut, Next>(
+    queue: &'q mut Queue,
+    subgraph_waker: Option<&'w Waker>,
     next: Next,
-) -> ResolveFutures<Next, &mut Queue, Queue>
+) -> ResolveFutures<'w, Next, &'q mut Queue, Queue>
 where
     Queue: Default + Extend<Fut> + FusedStream<Item = Fut::Output> + Unpin,
     Fut: Future,

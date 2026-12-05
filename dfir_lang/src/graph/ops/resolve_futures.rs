@@ -61,7 +61,7 @@ pub fn resolve_futures_writer(
         let task_cx = if blocking {
             quote_spanned! {op_span=> _cx }
         } else {
-            quote_spanned! {op_span=> &mut ::std::task::Context::from_waker(&#context.waker()) }
+            quote_spanned! {op_span=> &mut ::std::task::Context::from_waker(#context.waker()) }
         };
 
         let if_pending = if blocking {
