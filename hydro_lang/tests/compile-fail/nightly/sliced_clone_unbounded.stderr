@@ -16,7 +16,7 @@ error[E0277]: the input collection must be bounded (`Bounded`), but has bound `h
    = note: strengthen the boundedness upstream, or consider a different API
    = note: to intentionally process a non-deterministic snapshot or batch, you may want to use a `sliced!` region; this introduces non-determinism, so avoid it unless necessary
    = help: the following other types implement trait `Slicable<'a, L>`:
-             (T₁, T₂, …, Tₙ) up to tuples of arity 12
+             `(T₁, T₂, …, Tₙ)` up to tuples of arity 12
    = note: required for `hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>` to implement `Slicable<'_, hydro_lang::prelude::Process<'a, P1>>`
    = note: 1 redundant requirement hidden
    = note: required for `(hydro_lang::live_collections::sliced::style::Batch<hydro_lang::prelude::Stream<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Bounded>, Option<BatchHook<i32, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::live_collections::stream::ExactlyOnce, OnProcess<P1>>>>, hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>)` to implement `Slicable<'_, hydro_lang::prelude::Process<'a, P1>>`
@@ -37,7 +37,7 @@ error[E0277]: the input collection must be bounded (`Bounded`), but has bound `h
    = note: strengthen the boundedness upstream, or consider a different API
    = note: to intentionally process a non-deterministic snapshot or batch, you may want to use a `sliced!` region; this introduces non-determinism, so avoid it unless necessary
    = help: the following other types implement trait `Slicable<'a, L>`:
-             (T₁, T₂, …, Tₙ) up to tuples of arity 12
+             `(T₁, T₂, …, Tₙ)` up to tuples of arity 12
    = note: required for `hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>` to implement `Slicable<'a, hydro_lang::prelude::Process<'a, P1>>`
    = note: 1 redundant requirement hidden
    = note: required for `(hydro_lang::live_collections::sliced::style::Batch<hydro_lang::prelude::Stream<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Bounded>, Option<BatchHook<i32, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::live_collections::stream::ExactlyOnce, OnProcess<P1>>>>, hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>)` to implement `Slicable<'a, hydro_lang::prelude::Process<'a, P1>>`
@@ -58,7 +58,7 @@ error[E0277]: the input collection must be bounded (`Bounded`), but has bound `h
    = note: strengthen the boundedness upstream, or consider a different API
    = note: to intentionally process a non-deterministic snapshot or batch, you may want to use a `sliced!` region; this introduces non-determinism, so avoid it unless necessary
    = help: the following other types implement trait `Slicable<'a, L>`:
-             (T₁, T₂, …, Tₙ) up to tuples of arity 12
+             `(T₁, T₂, …, Tₙ)` up to tuples of arity 12
    = note: required for `hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>` to implement `Slicable<'a, hydro_lang::prelude::Process<'a, P1>>`
    = note: 1 redundant requirement hidden
    = note: required for `(hydro_lang::live_collections::sliced::style::Batch<hydro_lang::prelude::Stream<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Bounded>, Option<BatchHook<i32, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::live_collections::stream::ExactlyOnce, OnProcess<P1>>>>, hydro_lang::live_collections::sliced::style::Cloned<hydro_lang::prelude::Singleton<i32, hydro_lang::prelude::Process<'a, P1>, hydro_lang::prelude::Unbounded>>)` to implement `Slicable<'a, hydro_lang::prelude::Process<'a, P1>>`
