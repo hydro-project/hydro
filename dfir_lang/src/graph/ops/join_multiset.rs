@@ -40,6 +40,8 @@ pub const JOIN_MULTISET: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::EAGER_PASSTHROUGH,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,

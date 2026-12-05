@@ -78,8 +78,70 @@ pub struct OperatorConstraints {
 
     /// Determines if this input must be preceeded by a stratum barrier.
     pub input_delaytype_fn: fn(&PortIndexValue) -> Option<DelayType>,
+    /// Whether the operator's own pipe stage may pend regardless of its ports, because it polls
+    /// a future, stream or sink (`dest_sink*`, `resolve_futures*`, `*_blocking`,
+    /// `scan_async_blocking`). Such an operator makes its subgraph's pivot asynchronous on its
+    /// own; see [`PortPend`] for how asynchrony flows through the other operators.
+    pub is_async: bool,
+    /// How asynchrony flows through each port of the operator, toward its subgraph's pivot. Called
+    /// with `(port, is_output)`; see [`PortPend`]. The analysis consults the input ports of
+    /// pull-position operators and the output ports of push-position operators.
+    pub port_pend_fn: fn(&PortIndexValue, bool) -> PortPend,
     /// The operator's codegen. Returns code that is emited is several different locations. See [`OperatorWriteOutput`].
     pub write_fn: WriteFn,
+}
+
+/// How asynchrony ("may this pend?") flows through one port of an operator, toward the pivot of
+/// its subgraph. Returned by [`OperatorConstraints::port_pend_fn`].
+///
+/// Pending-ness originates at operators which are [`OperatorConstraints::is_async`] and flows
+/// toward the pivot of the subgraph: forward along the pull side (an upstream pull that pends makes
+/// the downstream pull pend) and backward along the push side (a downstream push that pends makes
+/// the upstream push pend, as backpressure). The two flags say how an operator transmits that flow
+/// through a given port:
+///
+/// - `propagates`: pending at this port is visible on the operator's pivot side. The port is
+///   consumed lazily, as the pivot pulls or pushes. (`map`, `filter`, `union` inputs; `tee`
+///   outputs.)
+/// - `eager`: the operator consumes this port eagerly, up front, before producing anything, so
+///   the operator's own step (an `.await` in the generated code) pends iff this port does.
+///   (`fold`, `sort`, `anti_join`'s `neg` side.)
+///
+/// All four combinations are meaningful: [`Self::PASSTHROUGH`], [`Self::BARRIER`] (an eager
+/// operator is a synchrony boundary: whatever came in, its output is synchronous),
+/// [`Self::EAGER_PASSTHROUGH`] (`join`: drained at the start of a tick, streamed afterwards), and
+/// `{ propagates: false, eager: false }` (the port does not affect asynchrony).
+///
+/// Only over-approximation is safe: claiming pending where there is none costs an unneeded
+/// `.await`, while claiming synchrony where a stage can pend is a type error when the generated
+/// code runs the stage synchronously (see `dfir_pipes::RunSync`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PortPend {
+    /// Pending at this port is visible on the operator's pivot side.
+    pub propagates: bool,
+    /// The operator consumes this port eagerly, so its own step pends iff this port does.
+    pub eager: bool,
+}
+
+impl PortPend {
+    /// Consumed lazily and passed through: pending at this port reaches the pivot side. The
+    /// default for streaming operators.
+    pub const PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: false,
+    };
+    /// Consumed eagerly, up front: the operator's own step pends iff this port does, and nothing
+    /// of it reaches the pivot side. Accumulators such as `fold` and `sort`.
+    pub const BARRIER: Self = Self {
+        propagates: false,
+        eager: true,
+    };
+    /// Consumed eagerly *and* passed through: `join`, which drains its inputs at the start of a
+    /// tick and streams them afterwards.
+    pub const EAGER_PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: true,
+    };
 }
 
 /// Type alias for [`OperatorConstraints::write_fn`]'s type.

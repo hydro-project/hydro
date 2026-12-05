@@ -22,6 +22,8 @@ mod flat_to_partitioned;
 mod graph_write;
 mod meta_graph;
 mod meta_graph_debugging;
+#[cfg(test)]
+mod meta_graph_pend_tests;
 
 use std::fmt::Display;
 

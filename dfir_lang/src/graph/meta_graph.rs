@@ -109,6 +109,13 @@ pub struct DfirGraph {
     /// Set by `order_subgraphs` for `defer_tick` / `defer_tick_lazy`, either on handoff nodes
     /// it injects or on existing handoff nodes that it marks as tick-boundary back-edges.
     handoff_delay_type: SparseSecondaryMap<GraphNodeId, DelayType>,
+
+    /// Whether each subgraph's pivot (the pull-to-push `send_push`) may pend. Set by
+    /// [`Self::compute_pend`] during partitioning.
+    subgraph_pivot_pend: SecondaryMap<GraphSubgraphId, bool>,
+    /// Whether each operator's own eager step (e.g. `fold` draining its input) may pend. Set by
+    /// [`Self::compute_pend`] during partitioning.
+    node_eager_pend: SecondaryMap<GraphNodeId, bool>,
 }
 
 /// Basic methods.
@@ -834,6 +841,119 @@ impl DfirGraph {
                     .is_some_and(|color| Color::Pull != color)
             })
             .unwrap_or(subgraph_nodes.len())
+    }
+}
+
+/// Asynchrony analysis: which parts of the generated code may need to suspend.
+///
+/// A tick runs each subgraph as a pull-side pipeline feeding a push-side pipeline through a
+/// *pivot*, plus, for some operators (`fold`, `join`, ...), an eager step of their own before the
+/// pivot runs. Each of these is a future in the generated code which is only genuinely asynchronous
+/// if some stage in it may pend. The analysis determines that statically, from each operator's
+/// [`OperatorConstraints::is_async`](super::ops::OperatorConstraints::is_async) and
+/// [`OperatorConstraints::port_pend_fn`](super::ops::OperatorConstraints::port_pend_fn), so
+/// that codegen can run the synchronous ones without `async` machinery. See
+/// [`PortPend`](super::ops::PortPend) for the flow rules.
+///
+/// The results over-approximate pending: whatever the analysis calls synchronous is checked by the
+/// type system when codegen runs it synchronously (`dfir_pipes::RunSync`), so a mistaken operator
+/// classification is a compile error in the generated code, never a runtime panic.
+impl DfirGraph {
+    /// Computes, for every subgraph, whether its pivot may pend, and for every operator, whether
+    /// its own eager step may pend. Called once at the end of partitioning; the results are read
+    /// via [`Self::pivot_may_pend`], [`Self::op_eager_may_pend`] and [`Self::may_pend`].
+    ///
+    /// Pending flows forward along the pull half (handoffs and sources never pend) through each
+    /// operator's input ports, and backward along the push half (handoffs and terminal pushes never
+    /// pend) through each operator's output ports; the pivot pends iff the last pull or the first
+    /// push does.
+    pub fn compute_pend(&mut self) {
+        let mut subgraph_pivot_pend = SecondaryMap::new();
+        let mut node_eager_pend = SecondaryMap::new();
+
+        for (subgraph_id, subgraph_nodes) in self.subgraph_nodes.iter() {
+            let pull_to_push_idx = self.find_pull_to_push_idx(subgraph_nodes);
+            let (pull_half, push_half) = subgraph_nodes.split_at(pull_to_push_idx);
+
+            let in_subgraph =
+                |node_id: GraphNodeId| self.node_subgraph(node_id) == Some(subgraph_id);
+            let op_constraints = |node_id: GraphNodeId| {
+                self.node_op_inst(node_id)
+                    .map(|op_inst| op_inst.op_constraints)
+                    .expect("Subgraph nodes are operators.")
+            };
+
+            // Pull side, in topological order: pending flows forward, from (never-pending)
+            // handoffs and sources through each operator's input ports to its output.
+            let mut out_pend: SecondaryMap<GraphNodeId, bool> = SecondaryMap::new();
+            for &node_id in pull_half {
+                let constraints = op_constraints(node_id);
+                let mut eager = false;
+                let mut out = constraints.is_async;
+                for (edge_id, pred_id) in self.node_predecessors(node_id) {
+                    // Predecessors outside the subgraph are handoffs, which never pend.
+                    let pred_pend = in_subgraph(pred_id) && out_pend[pred_id];
+                    let (_src_port, dst_port) = self.edge_ports(edge_id);
+                    let port_pend = (constraints.port_pend_fn)(dst_port, false);
+                    eager |= port_pend.eager && pred_pend;
+                    out |= port_pend.propagates && pred_pend;
+                }
+                node_eager_pend.insert(node_id, eager);
+                out_pend.insert(node_id, out);
+            }
+
+            // Push side, in reverse topological order: pending flows backward, from
+            // (never-pending) handoffs and terminal pushes through each operator's output ports to
+            // its input.
+            let mut in_pend: SecondaryMap<GraphNodeId, bool> = SecondaryMap::new();
+            for &node_id in push_half.iter().rev() {
+                let constraints = op_constraints(node_id);
+                let mut eager = false;
+                let mut inn = constraints.is_async;
+                for (edge_id, succ_id) in self.node_successors(node_id) {
+                    let succ_pend = in_subgraph(succ_id) && in_pend[succ_id];
+                    let (src_port, _dst_port) = self.edge_ports(edge_id);
+                    let port_pend = (constraints.port_pend_fn)(src_port, true);
+                    eager |= port_pend.eager && succ_pend;
+                    inn |= port_pend.propagates && succ_pend;
+                }
+                node_eager_pend.insert(node_id, eager);
+                in_pend.insert(node_id, inn);
+            }
+
+            // The pivot joins the last pull to the first push. A missing half is a handoff.
+            let pull_side = pull_half.last().is_some_and(|&node_id| out_pend[node_id]);
+            let push_side = push_half.first().is_some_and(|&node_id| in_pend[node_id]);
+            subgraph_pivot_pend.insert(subgraph_id, pull_side || push_side);
+        }
+
+        self.subgraph_pivot_pend = subgraph_pivot_pend;
+        self.node_eager_pend = node_eager_pend;
+    }
+
+    /// Whether the subgraph's pivot (the pull-to-push `send_push`) may pend. See
+    /// [`Self::compute_pend`].
+    pub fn pivot_may_pend(&self, subgraph_id: GraphSubgraphId) -> bool {
+        *self
+            .subgraph_pivot_pend
+            .get(subgraph_id)
+            .expect("Subgraph not found or pend analysis not yet computed.")
+    }
+
+    /// Whether the operator's own eager step (e.g. `fold` draining its input) may pend. `false`
+    /// for operators without one. See [`Self::compute_pend`].
+    pub fn op_eager_may_pend(&self, node_id: GraphNodeId) -> bool {
+        *self
+            .node_eager_pend
+            .get(node_id)
+            .expect("Node is not an operator in a subgraph, or pend analysis not yet computed.")
+    }
+
+    /// Whether anything in the dataflow may pend, i.e. whether the generated tick needs to be
+    /// `async`. See [`Self::compute_pend`].
+    pub fn may_pend(&self) -> bool {
+        self.subgraph_pivot_pend.values().any(|&pend| pend)
+            || self.node_eager_pend.values().any(|&pend| pend)
     }
 }
 

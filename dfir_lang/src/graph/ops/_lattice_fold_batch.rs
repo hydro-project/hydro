@@ -45,6 +45,8 @@ pub const _LATTICE_FOLD_BATCH: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| PortListSpec::Fixed(parse_quote! { input, signal })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    ident,
                    op_span,
