@@ -50,6 +50,8 @@ pub const SNAPSHOT_KEYED: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     // Identity in inline codegen, like `snapshot()`. The retention behavior comes from the
     // handoff feeding this operator being declared outside the tick closure as a persistent
     // keyed map (rather than a tick-local bump-allocated vec) that applies `(K, Option<V>)`

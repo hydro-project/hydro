@@ -38,10 +38,11 @@ pub const CROSS_JOIN_MULTISET: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    ..
@@ -72,9 +73,15 @@ pub const CROSS_JOIN_MULTISET: OperatorConstraints = OperatorConstraints {
             Persistence::Static => Default::default(),
         };
 
+        let drain_lhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#lhs, |x| #lhs_state.push(x))
+        });
+        let drain_rhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#rhs, |x| #rhs_state.push(x))
+        });
         let write_iterator = quote_spanned! {op_span=>
-            #work_fn_async(#root::dfir_pipes::pull::Pull::for_each(#lhs, |x| #lhs_state.push(x))).await;
-            #work_fn_async(#root::dfir_pipes::pull::Pull::for_each(#rhs, |x| #rhs_state.push(x))).await;
+            #drain_lhs;
+            #drain_rhs;
 
             let #ident = #root::dfir_pipes::pull::iter(
                 #lhs_state

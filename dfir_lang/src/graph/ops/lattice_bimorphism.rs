@@ -56,6 +56,8 @@ pub const LATTICE_BIMORPHISM: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     write_fn: |&WriteContextArgs {
                      root,
                      op_span,
@@ -88,7 +90,8 @@ pub const LATTICE_BIMORPHISM: OperatorConstraints = OperatorConstraints {
                     func: Func,
                     lhs_state: &'a LhsState,
                     rhs_state: &'a RhsState,
-                ) -> impl #root::dfir_pipes::pull::Pull<
+                ) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<
+                    Ctx<'ctx> = <LhsPull::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<RhsPull::Ctx<'ctx>>,
                     Item = Output,
                     Meta = (),
                     CanPend = <LhsPull::CanPend as #root::dfir_pipes::Toggle>::Or<RhsPull::CanPend>,

@@ -110,10 +110,11 @@ pub const JOIN_FUSED: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    is_pull,
@@ -138,12 +139,24 @@ pub const JOIN_FUSED: OperatorConstraints = OperatorConstraints {
         let rhs_accum = &arguments[1];
 
         // Since both inputs are fully accumulated before emitting, we don't need to keep track of ticks to avoid emitting the same thing twice in the same tick.
+        let accum_lhs = wc.run_eager(quote_spanned! {op_span=>
+            __check_accum(&mut #lhs_accum, &mut *#lhs_borrow, #lhs)
+        });
+        let accum_rhs = wc.run_eager(quote_spanned! {op_span=>
+            __check_accum(&mut #rhs_accum, &mut *#rhs_borrow, #rhs)
+        });
         let write_iterator = quote_spanned! {op_span=>
             #lhs_pre_write_iter
             #rhs_pre_write_iter
 
             let #ident = {
-                async fn __check_accum<Accumulator, Key, Accum, Prev, Hasher, Item>(accum: &mut Accumulator, borrow: &mut ::std::collections::HashMap<Key, Accum, Hasher>, prev: Prev)
+                // Type guard: bounds the inputs locally, returning the (nameable) accumulation
+                // future so the caller can `.await` it or run it synchronously.
+                fn __check_accum<'a, Accumulator, Key, Accum, Prev, Hasher, Item>(
+                    accum: &'a mut Accumulator,
+                    borrow: &'a mut ::std::collections::HashMap<Key, Accum, Hasher>,
+                    prev: Prev,
+                ) -> #root::dfir_pipes::pull::AccumulateAll<'a, Prev, Accumulator, Key, Accum, Item, Hasher>
                 where
                     Accumulator: #root::dfir_pipes::pull::Accumulator<Accum, Item>,
                     Key: ::std::cmp::Eq + ::std::hash::Hash + ::std::clone::Clone,
@@ -151,10 +164,10 @@ pub const JOIN_FUSED: OperatorConstraints = OperatorConstraints {
                     Hasher: ::std::hash::BuildHasher,
                     Item: ::std::clone::Clone,
                 {
-                    let () = #root::dfir_pipes::pull::accumulate_all(accum, borrow, prev).await;
+                    #root::dfir_pipes::pull::accumulate_all(accum, borrow, prev)
                 }
-                #work_fn_async(__check_accum(&mut #lhs_accum, &mut *#lhs_borrow, #lhs)).await;
-                #work_fn_async(__check_accum(&mut #rhs_accum, &mut *#rhs_borrow, #rhs)).await;
+                let () = #accum_lhs;
+                let () = #accum_rhs;
 
                 // TODO: start the iterator with the smallest len() table rather than always picking rhs.
                 #[allow(suspicious_double_ref_op, clippy::clone_on_copy)]

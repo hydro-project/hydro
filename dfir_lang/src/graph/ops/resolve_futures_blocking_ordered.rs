@@ -24,6 +24,8 @@ pub const RESOLVE_FUTURES_BLOCKING_ORDERED: OperatorConstraints = OperatorConstr
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: true,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: move |wc, _| {
         resolve_futures_writer(Ident::new("FuturesOrdered", wc.op_span), true, wc)
     },

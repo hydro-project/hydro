@@ -45,10 +45,11 @@ pub const REDUCE: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    outputs,
@@ -103,14 +104,22 @@ pub const REDUCE: OperatorConstraints = OperatorConstraints {
 
         let write_iterator = if is_pull {
             let input = &inputs[0];
+            let reduce_owned = wc.run_eager(quote_spanned! {op_span=>
+                #root::dfir_pipes::pull::Pull::reduce(#input, #func)
+            });
+            let reduce_ref = wc.run_eager(quote_spanned! {op_span=>
+                #root::dfir_pipes::pull::Pull::reduce_ref(
+                    #input,
+                    &mut #singleton_output_ident,
+                    #func,
+                )
+            });
             match persistence {
                 // `'tick`: owned-mode reduce. The accumulator is created fresh this tick and the
                 // output pull emits it by move (not cloned); 1 or 0 items (`Some` or `None`).
                 Persistence::Tick => quote_spanned! {op_span=>
                     // Eagerly consumes the input to ensure updated state.
-                    let #ident = #work_fn_async(
-                        #root::dfir_pipes::pull::Pull::reduce(#input, #func)
-                    ).await;
+                    let #ident = #reduce_owned;
                 },
                 // `'static`: borrowed-mode reduce. The accumulator persists in the prologue state,
                 // and the output pull emits a clone of its current value; 1 or 0 items (`Some` or
@@ -118,13 +127,7 @@ pub const REDUCE: OperatorConstraints = OperatorConstraints {
                 Persistence::Static => quote_spanned! {op_span=>
                     let #ident = {
                         // Eagerly consumes the input to ensure updated state.
-                        let __accumulated = #work_fn_async(
-                            #root::dfir_pipes::pull::Pull::reduce_ref(
-                                #input,
-                                &mut #singleton_output_ident,
-                                #func,
-                            )
-                        ).await;
+                        let __accumulated = #reduce_ref;
                         #root::dfir_pipes::pull::Pull::map(
                             __accumulated,
                             |__val: &mut _| ::std::clone::Clone::clone(&*__val),

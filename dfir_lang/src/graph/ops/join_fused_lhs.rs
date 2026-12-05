@@ -3,8 +3,8 @@ use syn::parse_quote;
 
 use super::join_fused::make_joindata;
 use super::{
-    OperatorCategory, OperatorConstraints, OperatorWriteOutput, Persistence,
-    RANGE_0, RANGE_1, WriteContextArgs,
+    OperatorCategory, OperatorConstraints, OperatorWriteOutput, Persistence, PortIndexValue,
+    PortListSpec, PortPend, RANGE_0, RANGE_1, WriteContextArgs,
 };
 
 /// See `join_fused`
@@ -34,13 +34,22 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
     type_args: RANGE_0,
     is_external_input: false,
     flo_type: None,
-    ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { 0, 1 })),
+    ports_inn: Some(|| PortListSpec::Fixed(parse_quote! { 0, 1 })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |port, _is_output| {
+        // Input `0` is folded up front. Input `1` streams through it under `'tick` persistence
+        // but is drained into a vec (and replayed) under `'static`, so it is both eager and
+        // passthrough.
+        match port {
+            PortIndexValue::Int(idx) if idx.value == 0 => PortPend::BARRIER,
+            _ => PortPend::EAGER_PASSTHROUGH,
+        }
+    },
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    is_pull,
@@ -70,14 +79,21 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
 
         let lhs_accum = &arguments[0];
 
+        let accum_lhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs)
+        });
+        let accum_rhs = wc.run_eager(quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#rhs, |kv| {
+                #rhs_borrow_ident.push(kv);
+            })
+        });
+
         let write_iterator = match persistences[1] {
             Persistence::Tick => quote_spanned! {op_span=>
                 #lhs_pre_write_iter
 
                 let #ident = {
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs),
-                    ).await;
+                    let () = #accum_lhs;
 
                     #[allow(clippy::clone_on_copy)]
                     #root::dfir_pipes::pull::Pull::filter_map(#rhs, |(k, v2)| #lhs_borrow.get(&k).map(|v1| (k, (v1.clone(), v2.clone()))))
@@ -89,16 +105,10 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
 
                 let #ident = {
                     // Accumulate LHS.
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::accumulate_all(&mut #lhs_accum, &mut *#lhs_borrow, #lhs),
-                    ).await;
+                    let () = #accum_lhs;
 
                     // Accumulate RHS.
-                    let () = #work_fn_async(
-                        #root::dfir_pipes::pull::Pull::for_each(#rhs, |kv| {
-                            #rhs_borrow_ident.push(kv);
-                        }),
-                    ).await;
+                    let () = #accum_rhs;
 
 
                     #[allow(clippy::clone_on_copy)]

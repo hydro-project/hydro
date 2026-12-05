@@ -36,6 +36,8 @@ pub const INITIALIZE: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     write_fn: |wc @ &WriteContextArgs { op_span, .. }, diagnostics| {
         let wc = WriteContextArgs {
             arguments: &parse_quote_spanned!(op_span=> [()]),

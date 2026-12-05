@@ -2,8 +2,8 @@ use quote::quote_spanned;
 use syn::parse_quote;
 
 use super::{
-    OperatorCategory, OperatorConstraints, OperatorWriteOutput, RANGE_0,
-    RANGE_1, WriteContextArgs,
+    OperatorCategory, OperatorConstraints, OperatorWriteOutput, PortIndexValue, PortListSpec,
+    PortPend, RANGE_0, RANGE_1, WriteContextArgs,
 };
 use crate::graph::ops::Persistence;
 
@@ -34,13 +34,22 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
     type_args: RANGE_0,
     is_external_input: false,
     flo_type: None,
-    ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { pos, neg })),
+    ports_inn: Some(|| PortListSpec::Fixed(parse_quote! { pos, neg })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |port, _is_output| {
+        // The `neg` side is drained into a set up front. The `pos` side streams through it under
+        // `'tick` persistence but is drained into a vec (and replayed) under `'static`, so it is
+        // both eager and passthrough.
+        match port {
+            PortIndexValue::Path(path) if path.path.is_ident("neg") => PortPend::BARRIER,
+            _ => PortPend::EAGER_PASSTHROUGH,
+        }
+    },
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    is_pull,
                    inputs,
@@ -88,12 +97,13 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
         let input_neg = &inputs[0]; // N before P
         let input_pos = &inputs[1];
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> fut});
         let accum_neg = quote_spanned! {op_span=>
             let fut = #root::dfir_pipes::pull::Pull::for_each(#input_neg, |k| {
                 // Negative-side membership only; the "newly inserted" bool is unused.
                 let _ = #neg_ident.insert(k);
             });
-            let () = #work_fn_async(fut).await;
+            let () = #run_fut;
         };
 
         let write_iterator = if !pos_persist {
@@ -115,7 +125,7 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input_pos, |kv| {
                         #pos_ident.push(kv);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
 
                     // Replay out of pos vec
                     let iter = ::std::iter::Iterator::filter(#pos_ident.iter(), |(k, _v)| {

@@ -35,10 +35,11 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
     ports_inn: Some(|| super::PortListSpec::Fixed(parse_quote! { build, probe })),
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                      root,
                      op_span,
-                     work_fn_async,
                      ident,
                      is_pull,
                      inputs,
@@ -88,11 +89,12 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
         let input_build = &inputs[0]; // build before probe
         let input_probe = &inputs[1];
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> fut});
         let accum_build = quote_spanned! {op_span=>
             let fut = #root::dfir_pipes::pull::Pull::for_each(#input_build, |(k, v)| {
                 #build_ident.entry(k).or_insert_with(::std::vec::Vec::new).push(v);
             });
-            let () = #work_fn_async(fut).await;
+            let () = #run_fut;
         };
 
         let write_iterator = if !probe_persist {
@@ -106,7 +108,7 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
                     fn probe_join<'a, K, V1, V2, I>(
                         probe: I,
                         build_state: &'a #root::rustc_hash::FxHashMap<K, ::std::vec::Vec<V1>>,
-                    ) -> impl 'a + #root::dfir_pipes::pull::Pull<Item = (K, (V2, V1)), Meta = (), CanPend = I::CanPend, CanEnd = I::CanEnd>
+                    ) -> impl 'a + for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = I::Ctx<'ctx>, Item = (K, (V2, V1)), Meta = (), CanPend = I::CanPend, CanEnd = I::CanEnd>
                     where
                         K: ::std::cmp::Eq + ::std::hash::Hash + ::std::clone::Clone + 'a,
                         V1: ::std::clone::Clone + 'a,
@@ -133,7 +135,7 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input_probe, |kv| {
                         #probe_ident.push(kv);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
 
                     // Replay out of probe vec
                     #[allow(clippy::clone_on_copy, noop_method_call)]

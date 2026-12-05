@@ -78,8 +78,70 @@ pub struct OperatorConstraints {
 
     /// Determines if this input must be preceeded by a stratum barrier.
     pub input_delaytype_fn: fn(&PortIndexValue) -> Option<DelayType>,
+    /// Whether the operator's own pipe stage may pend regardless of its ports, because it polls
+    /// a future, stream or sink (`dest_sink*`, `resolve_futures*`, `*_blocking`,
+    /// `scan_async_blocking`). Such an operator makes its subgraph's pivot asynchronous on its
+    /// own; see [`PortPend`] for how asynchrony flows through the other operators.
+    pub is_async: bool,
+    /// How asynchrony flows through each port of the operator, toward its subgraph's pivot. Called
+    /// with `(port, is_output)`; see [`PortPend`]. The analysis consults the input ports of
+    /// pull-position operators and the output ports of push-position operators.
+    pub port_pend_fn: fn(&PortIndexValue, bool) -> PortPend,
     /// The operator's codegen. Returns code that is emited is several different locations. See [`OperatorWriteOutput`].
     pub write_fn: WriteFn,
+}
+
+/// How asynchrony ("may this pend?") flows through one port of an operator, toward the pivot of
+/// its subgraph. Returned by [`OperatorConstraints::port_pend_fn`].
+///
+/// Pending-ness originates at operators which are [`OperatorConstraints::is_async`] and flows
+/// toward the pivot of the subgraph: forward along the pull side (an upstream pull that pends makes
+/// the downstream pull pend) and backward along the push side (a downstream push that pends makes
+/// the upstream push pend, as backpressure). The two flags say how an operator transmits that flow
+/// through a given port:
+///
+/// - `propagates`: pending at this port is visible on the operator's pivot side. The port is
+///   consumed lazily, as the pivot pulls or pushes. (`map`, `filter`, `union` inputs; `tee`
+///   outputs.)
+/// - `eager`: the operator consumes this port eagerly, up front, before producing anything, so
+///   the operator's own step (an `.await` in the generated code) pends iff this port does.
+///   (`fold`, `sort`, `anti_join`'s `neg` side.)
+///
+/// All four combinations are meaningful: [`Self::PASSTHROUGH`], [`Self::BARRIER`] (an eager
+/// operator is a synchrony boundary: whatever came in, its output is synchronous),
+/// [`Self::EAGER_PASSTHROUGH`] (`join`: drained at the start of a tick, streamed afterwards), and
+/// `{ propagates: false, eager: false }` (the port does not affect asynchrony).
+///
+/// Only over-approximation is safe: claiming pending where there is none costs an unneeded
+/// `.await`, while claiming synchrony where a stage can pend is a type error when the generated
+/// code runs the stage synchronously (see `dfir_pipes::RunSync`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PortPend {
+    /// Pending at this port is visible on the operator's pivot side.
+    pub propagates: bool,
+    /// The operator consumes this port eagerly, so its own step pends iff this port does.
+    pub eager: bool,
+}
+
+impl PortPend {
+    /// Consumed lazily and passed through: pending at this port reaches the pivot side. The
+    /// default for streaming operators.
+    pub const PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: false,
+    };
+    /// Consumed eagerly, up front: the operator's own step pends iff this port does, and nothing
+    /// of it reaches the pivot side. Accumulators such as `fold` and `sort`.
+    pub const BARRIER: Self = Self {
+        propagates: false,
+        eager: true,
+    };
+    /// Consumed eagerly *and* passed through: `join`, which drains its inputs at the start of a
+    /// tick and streams them afterwards.
+    pub const EAGER_PASSTHROUGH: Self = Self {
+        propagates: true,
+        eager: true,
+    };
 }
 
 /// Type alias for [`OperatorConstraints::write_fn`]'s type.
@@ -178,7 +240,7 @@ pub fn identity_write_iterator_fn(
         let input = &inputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_input<Pull, Item>(pull: Pull) -> impl #root::dfir_pipes::pull::Pull<Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
+                fn check_input<Pull, Item>(pull: Pull) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Pull::Ctx<'ctx>, Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
                 where
                     Pull: #root::dfir_pipes::pull::Pull<Item = Item>,
                 {
@@ -191,7 +253,7 @@ pub fn identity_write_iterator_fn(
         let output = &outputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_output<Psh, Item>(push: Psh) -> impl #root::dfir_pipes::push::Push<Item, (), CanPend = Psh::CanPend>
+                fn check_output<Psh, Item>(push: Psh) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = Psh::Ctx<'ctx>, CanPend = Psh::CanPend>
                 where
                     Psh: #root::dfir_pipes::push::Push<Item, ()>,
                 {
@@ -236,29 +298,24 @@ pub fn null_write_iterator_fn(
     let iter_type = type_args.first().unwrap_or(&default_type);
 
     if is_pull {
-        quote_spanned! {op_span=>
-            let #ident = #root::dfir_pipes::pull::poll_fn({
-                #(
-                    let mut #inputs = ::std::boxed::Box::pin(#inputs);
-                )*
-                move |_cx| {
-                    // Make sure to poll all `#inputs` to completion.
-                    // NOTE(mingwei): `null()` can only have 0 or 1 inputs, though.
-                    // TODO(mingwei): Do we actually need to poll to completion or can we short-circuit?
-                    #(
-                        let #inputs = #root::dfir_pipes::pull::Pull::pull(
-                            ::std::pin::Pin::as_mut(&mut #inputs),
-                            <_ as #root::dfir_pipes::Context>::from_task(_cx),
-                        );
-                    )*
-                    #(
-                        if let #root::dfir_pipes::pull::PullStep::Pending(_) = #inputs {
-                            return #root::dfir_pipes::pull::PullStep::Pending(#root::dfir_pipes::Yes);
-                        }
-                    )*
-                    #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::Ended(#root::dfir_pipes::Yes)
-                }
-            });
+        // A `null()` source is an empty pull. A pull-positioned `null()` with an input drains the
+        // input (so its side effects still happen) and yields nothing. Neither pends on its own, so
+        // the pull's `Ctx`/`CanPend` are `()`/`No` or the input's, respectively.
+        //
+        // `null()` itself has at most one input; this is also the stand-in codegen for operators
+        // whose own codegen failed, which may have more. Those are simply dropped, since the
+        // dataflow will not compile anyway.
+        match inputs.split_first() {
+            None => quote_spanned! {op_span=>
+                let #ident = #root::dfir_pipes::pull::empty::<#iter_type>();
+            },
+            Some((input, rest)) => quote_spanned! {op_span=>
+                #( let _ = #rest; )*
+                let #ident = #root::dfir_pipes::pull::Pull::filter_map(
+                    #input,
+                    |_item| ::std::option::Option::<#iter_type>::None,
+                );
+            },
         }
     } else {
         quote_spanned! {op_span=>
@@ -448,8 +505,33 @@ pub struct WriteContextArgs<'a> {
     /// Operators may consult these, e.g. to omit their own type-guard helper functions when
     /// [`AsCodeOptions::exclude_type_guards`] is set.
     pub options: &'a AsCodeOptions,
+
+    /// Whether this operator's own eager step (draining an input up front, e.g. `fold`) may
+    /// pend, per [`DfirGraph::op_eager_may_pend`](super::DfirGraph::op_eager_may_pend). When
+    /// `false`, the step's pipeline futures are statically synchronous and should be run via
+    /// [`Self::run_eager`] rather than `.await`ed.
+    pub eager_may_pend: bool,
 }
 impl WriteContextArgs<'_> {
+    /// Emits code running the pipeline future `fut` (e.g. a `Pull::fold` or `Pull::for_each`) to
+    /// completion as this operator's eager step, attributed to the operator's work function for
+    /// profiling.
+    ///
+    /// If the step may pend ([`Self::eager_may_pend`]) this `.await`s the future; otherwise it runs
+    /// it synchronously via `dfir_pipes::RunSync`, whose bounds make the type checker verify that
+    /// the pipeline indeed cannot pend.
+    pub fn run_eager(&self, fut: TokenStream) -> TokenStream {
+        let root = self.root;
+        let op_span = self.op_span;
+        if self.eager_may_pend {
+            let work_fn_async = self.work_fn_async;
+            quote_spanned! {op_span=> #work_fn_async(#fut).await }
+        } else {
+            let work_fn = self.work_fn;
+            quote_spanned! {op_span=> #work_fn(|| #root::dfir_pipes::RunSync::run_sync(#fut)) }
+        }
+    }
+
     /// Generate a (almost certainly) unique identifier with the given suffix.
     ///
     /// Includes the subgraph and node IDs in the generated identifier.

@@ -29,12 +29,13 @@ pub const FOLD_NO_REPLAY: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::BARRIER,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    context,
                    op_span,
                    work_fn,
-                   work_fn_async,
                    ident,
                    is_pull,
                    inputs,
@@ -91,6 +92,7 @@ pub const FOLD_NO_REPLAY: OperatorConstraints = OperatorConstraints {
             call_comb_type(&mut *#accumulator_ident, #item_ident, #func);
         };
 
+        let run_fut = wc.run_eager(quote_spanned! {op_span=> __fut});
         let write_iterator = if is_pull {
             quote_spanned! {op_span=>
                 #assign_accum_ident
@@ -102,7 +104,7 @@ pub const FOLD_NO_REPLAY: OperatorConstraints = OperatorConstraints {
                         #foreach_body
                         __was_updated = true;
                     });
-                    let () = #work_fn_async(__fut).await;
+                    let () = #run_fut;
                 }
 
                 let #ident = if __was_updated || #context.current_tick().0 == 0 {

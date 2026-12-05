@@ -55,6 +55,8 @@ pub const DEMUX_ENUM: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: Some(|| PortListSpec::Variadic),
     input_delaytype_fn: |_| None,
+    is_async: false,
+    port_pend_fn: |_, _| super::PortPend::PASSTHROUGH,
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
@@ -157,7 +159,7 @@ pub const DEMUX_ENUM: OperatorConstraints = OperatorConstraints {
                     )*
                 );
                 let #ident = {
-                    fn demux_enum_guard<Item, Outputs>(outputs: Outputs) -> impl #root::dfir_pipes::push::Push<Item, ()>
+                    fn demux_enum_guard<Item, Outputs>(outputs: Outputs) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = <Item as #root::util::demux_enum::DemuxEnumPush<Outputs, ()>>::Ctx<'ctx>, CanPend = <Item as #root::util::demux_enum::DemuxEnumPush<Outputs, ()>>::CanPend>
                     where
                         Item: #root::util::demux_enum::DemuxEnumPush<Outputs, ()>,
                     {
