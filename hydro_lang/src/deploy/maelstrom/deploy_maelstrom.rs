@@ -483,7 +483,7 @@ impl MaelstromDeployment {
         self
     }
 
-    /// Build the compiled binary in dev mode.
+    /// Build the compiled binary under the cargo profile the caller was compiled with.
     /// Returns the path to the compiled binary.
     ///
     /// This shares the same parallel-compilation machinery as the simulator: the

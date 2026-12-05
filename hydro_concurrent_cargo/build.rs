@@ -33,4 +33,14 @@ fn main() {
     if is_new_layout {
         println!("cargo::rustc-cfg=new_build_dir_layout");
     }
+
+    let profile_dir = out_dir
+        .ancestors()
+        .find(|dir| dir.ends_with("build"))
+        .and_then(std::path::Path::parent)
+        .and_then(std::path::Path::file_name)
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| std::env::var("PROFILE").unwrap());
+    println!("cargo::rustc-env=HYDRO_CONCURRENT_CARGO_PROFILE_DIR={profile_dir}");
 }

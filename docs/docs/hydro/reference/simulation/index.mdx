@@ -21,7 +21,14 @@ The simulator uses the exact same Hydro code you will run in production, and req
 | Unordered Reductions                        | Full             | Built-in operators like `count` are accelerated, but not arbitrary `{fold/reduce}` |
 | Non-Deterministic Observations | Partial             | `assume_ordering::<TotalOrder>` is supported; `assume_retries::<ExactlyOnce>` and `assume_ordering` / `batch` on `AtLeastOnce` streams are [explored](./writing.mdx#retries-on-atleastonce-streams) by `fuzz` (unbounded) and by `exhaustive` when bounded with `.retries_depth(n)`, or [scripted with a hook](./scripting.mdx#retries-hooks) |
 
-## Code Coverage
-Simulation tests execute your Hydro code inside a dynamic library that is compiled on the fly when the test runs, rather than inside the test binary itself. The simulator compiles that library with exactly the rustflags your crate was compiled with — including `-C instrument-coverage`, whether it came from `RUSTFLAGS`, cargo config, or `--config` — so lines exercised only through the simulator are attributed to your source files like any other test coverage.
+## Test Performance
+Simulation tests execute your Hydro code inside a dynamic library that is compiled on the fly when the test runs, rather than inside the test binary itself. The simulator compiles that library under the same cargo profile as your tests: `dev` for `cargo test`, `release` for `cargo test --release`, or the profile you pass with `--profile`.
 
-One note for custom coverage pipelines: the coverage mapping for simulator-executed code lives in the compiled library itself, not in the test binary. The simulator loads each compiled library from a hard link it keeps under `target/debug/deps/hydro-coverage/` (or `target/<triple>/debug/deps/hydro-coverage/` when building for an explicit `--target`, as `cargo sim` does), so tools like `grcov` or `llvm-cov` that take explicit binary paths will find these mappings whether they are pointed at `target/debug` or `target/debug/deps` alongside the test binaries when generating reports. This happens for every simulator build, so it also works when only some crates are compiled with `-C instrument-coverage`.
+A fuzz test spends almost all of its time in that library, so how fast each iteration runs depends on your test profile. Cargo's default `dev` profile is unoptimized, and generated Hydro code is far slower unoptimized: optimizing it can make each iteration an order of magnitude faster. To optimize your tests while keeping debuginfo and debug assertions, set this in your workspace's `Cargo.toml` (it also optimizes `cargo build` and `cargo run`):
+
+```toml
+[profile.dev]
+opt-level = 2
+```
+
+Alternatively, run the tests with `cargo test --release`, or with a custom profile that inherits from `dev`, such as `cargo test --profile sim` with a `[profile.sim]` in your workspace's `Cargo.toml` setting `inherits = "dev"` and `opt-level = 2`.

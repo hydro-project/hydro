@@ -252,6 +252,10 @@ pub fn profile_dir_name(profile: Option<&str>) -> &str {
     }
 }
 
+/// The profile directory (see [`profile_dir_name`]) of the build that compiled this crate, and
+/// so of the crates depending on it, read from `OUT_DIR` by `build.rs`.
+pub const COMPILED_PROFILE_DIR: &str = env!("HYDRO_CONCURRENT_CARGO_PROFILE_DIR");
+
 // ---------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------
