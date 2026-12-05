@@ -36,6 +36,7 @@ pub enum CrateTarget {
 pub struct RustCrate {
     src: PathBuf,
     workspace_root: PathBuf,
+    cargo_config_dir: Option<PathBuf>,
     target: CrateTarget,
     profile: Option<String>,
     rustflags: Option<String>,
@@ -64,6 +65,7 @@ impl RustCrate {
         Self {
             src: src.into(),
             workspace_root: workspace_root.into(),
+            cargo_config_dir: None,
             target: CrateTarget::Default,
             profile: None,
             rustflags: None,
@@ -104,6 +106,21 @@ impl RustCrate {
         );
 
         self.target = CrateTarget::Example(example.into());
+        self
+    }
+
+    /// Runs `cargo` from `dir` rather than from the package's directory. Cargo reads its
+    /// configuration (`.cargo/config.toml`) from its working directory and that directory's
+    /// parents, so this builds the package with `dir`'s configuration: for a package generated
+    /// from another crate, that crate's workspace root.
+    pub fn cargo_config_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        assert!(
+            self.cargo_config_dir.is_none(),
+            "{} already set",
+            name_of!(cargo_config_dir in Self)
+        );
+
+        self.cargo_config_dir = Some(dir.into());
         self
     }
 
@@ -230,6 +247,7 @@ impl RustCrate {
         BuildParams::new(
             self.src.clone(),
             self.workspace_root.clone(),
+            self.cargo_config_dir.clone(),
             bin,
             example,
             self.profile.clone(),

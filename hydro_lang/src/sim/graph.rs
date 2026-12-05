@@ -19,8 +19,8 @@ use crate::compile::ir::NetworkSink;
 #[cfg(any(feature = "deploy", feature = "maelstrom"))]
 use crate::compile::trybuild::generate::LinkingMode;
 use crate::compile::trybuild::generate::{
-    CONCURRENT_TEST_LOCK, ExampleBuildConfig, IS_TEST, TrybuildConfig, compile_trybuild_example,
-    create_trybuild, write_atomic, write_staged_source_cached,
+    CONCURRENT_TEST_LOCK, ExampleBuildConfig, IS_TEST, TrybuildConfig, TrybuildProject,
+    compile_trybuild_example, create_trybuild, write_atomic, write_staged_source_cached,
 };
 use crate::deploy::deploy_runtime::cluster_membership_stream;
 use crate::location::LocationKey;
@@ -487,8 +487,13 @@ pub(super) fn create_sim_graph_trybuild(
 
     let bin_name = hash;
 
-    let (project_dir, target_dir, dylib_package_name, mut cur_bin_enabled_features) =
-        create_trybuild().unwrap();
+    let TrybuildProject {
+        project_dir,
+        target_dir,
+        workspace_dir,
+        dylib_package_name,
+        features: mut cur_bin_enabled_features,
+    } = create_trybuild().unwrap();
 
     // Sim examples link the trybuild dylib dynamically, from the dylib-examples crate.
     let examples_dir = path!(project_dir / "dylib-examples" / "examples");
@@ -525,6 +530,7 @@ pub(super) fn create_sim_graph_trybuild(
         TrybuildConfig {
             project_dir,
             target_dir,
+            workspace_dir,
             dylib_package_name,
             features: cur_bin_enabled_features,
             #[cfg(any(feature = "deploy", feature = "maelstrom"))]

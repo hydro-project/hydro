@@ -1160,6 +1160,7 @@ fn create_trybuild_service(
     };
 
     let mut ret = RustCrate::new(&crate_dir, dir)
+        .cargo_config_dir(&config.workspace_dir)
         .target_dir(&config.target_dir)
         .example(bin_name)
         .no_default_features();

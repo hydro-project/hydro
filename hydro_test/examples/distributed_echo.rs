@@ -297,6 +297,7 @@ async fn export_manifest(output_path: PathBuf) {
     {
         println!("Building trybuild binary: {}", build.bin_name);
         let status = std::process::Command::new("cargo")
+            .current_dir(&build.workspace_dir)
             .args(["build", "--locked", "--example", &build.bin_name])
             .args(["--target-dir", &build.target_dir])
             .args(["--features", &build.features.join(",")])

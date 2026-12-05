@@ -122,6 +122,7 @@ impl Node for DockerDeployProcess {
         );
 
         let mut ret = RustCrate::new(&config.project_dir, &config.project_dir)
+            .cargo_config_dir(config.workspace_dir)
             .target_dir(config.target_dir)
             .example(bin_name)
             .no_default_features();
@@ -211,6 +212,7 @@ impl Node for DockerDeployCluster {
         );
 
         let mut ret = RustCrate::new(&config.project_dir, &config.project_dir)
+            .cargo_config_dir(config.workspace_dir)
             .target_dir(config.target_dir)
             .example(bin_name)
             .no_default_features();
