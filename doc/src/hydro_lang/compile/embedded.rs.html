@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `hydro_lang/src/compile/embedded.rs`."><title>embedded.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="hydro_lang" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (5989b83b1 2026-12-03)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">hydro_lang/compile/</div>embedded.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! "Embedded" deployment backend for Hydro.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `hydro_lang/src/compile/embedded.rs`."><title>embedded.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="hydro_lang" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (61893d563 2026-12-04)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">hydro_lang/compile/</div>embedded.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-4"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! "Embedded" deployment backend for Hydro.
 <a href=#2 id=2 data-nosnippet>2</a>//!
 <a href=#3 id=3 data-nosnippet>3</a>//! Instead of compiling each location into a standalone binary, this backend generates
 <a href=#4 id=4 data-nosnippet>4</a>//! a Rust source file containing one function per location. Each function returns a
@@ -1235,7 +1235,7 @@
 <a href=#1235 id=1235 data-nosnippet>1235</a>
 <a href=#1236 id=1236 data-nosnippet>1236</a>                <span class="kw">for </span>(generic, mem_item) <span class="kw">in </span>mem_generic_idents.iter().zip(<span class="kw-2">&amp;</span>mem_items) {
 <a href=#1237 id=1237 data-nosnippet>1237</a>                    extra_fn_generics.push(
-<a href=#1238 id=1238 data-nosnippet>1238</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #mem_item&gt; + Unpin + <span class="lifetime">'a </span>},
+<a href=#1238 id=1238 data-nosnippet>1238</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #mem_item&gt; + Unpin },
 <a href=#1239 id=1239 data-nosnippet>1239</a>                    );
 <a href=#1240 id=1240 data-nosnippet>1240</a>                }
 <a href=#1241 id=1241 data-nosnippet>1241</a>
@@ -1334,7 +1334,7 @@
 <a href=#1334 id=1334 data-nosnippet>1334</a>                <span class="kw">for </span>(input, generic) <span class="kw">in </span>loc_inputs.iter().zip(input_generic_idents.iter()) {
 <a href=#1335 id=1335 data-nosnippet>1335</a>                    <span class="kw">let </span>element_type = <span class="kw-2">&amp;</span>input.element_type;
 <a href=#1336 id=1336 data-nosnippet>1336</a>                    extra_fn_generics.push(
-<a href=#1337 id=1337 data-nosnippet>1337</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #element_type&gt; + Unpin + <span class="lifetime">'a </span>},
+<a href=#1337 id=1337 data-nosnippet>1337</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #element_type&gt; + Unpin },
 <a href=#1338 id=1338 data-nosnippet>1338</a>                    );
 <a href=#1339 id=1339 data-nosnippet>1339</a>                }
 <a href=#1340 id=1340 data-nosnippet>1340</a>
@@ -1392,7 +1392,7 @@
 <a href=#1392 id=1392 data-nosnippet>1392</a>                    <span class="kw">let </span>doc = <span class="macro">format!</span>(<span class="string">"The `{ident}` output (marker type: [`outputs::{ident}`])."</span>);
 <a href=#1393 id=1393 data-nosnippet>1393</a>                    <span class="kw">let </span>sink_bound = <span class="macro">quote!</span> { FnMut(#element_type) };
 <a href=#1394 id=1394 data-nosnippet>1394</a>                    struct_generics.push(<span class="macro">quote!</span> { #generic: #sink_bound });
-<a href=#1395 id=1395 data-nosnippet>1395</a>                    extra_fn_generics.push(<span class="macro">quote!</span> { #generic: #sink_bound + <span class="lifetime">'a </span>});
+<a href=#1395 id=1395 data-nosnippet>1395</a>                    extra_fn_generics.push(<span class="macro">quote!</span> { #generic: #sink_bound });
 <a href=#1396 id=1396 data-nosnippet>1396</a>                    struct_fields.push(<span class="macro">quote!</span> {
 <a href=#1397 id=1397 data-nosnippet>1397</a>                        <span class="attr">#[doc = #doc]
 <a href=#1398 id=1398 data-nosnippet>1398</a>                        </span><span class="kw">pub </span>#ident: #root::compile::embedded_runtime::EmbeddedOutputChannel&lt;outputs::#ident, #generic&gt;
@@ -1452,7 +1452,7 @@
 <a href=#1452 id=1452 data-nosnippet>1452</a>                } = <span class="kw-2">&amp;</span>channels;
 <a href=#1453 id=1453 data-nosnippet>1453</a>
 <a href=#1454 id=1454 data-nosnippet>1454</a>                <span class="kw">for </span>(generic, item) <span class="kw">in </span>generics.iter().zip(items) {
-<a href=#1455 id=1455 data-nosnippet>1455</a>                    extra_fn_generics.push(<span class="macro">quote!</span> { #generic: FnMut(#item) + <span class="lifetime">'a </span>});
+<a href=#1455 id=1455 data-nosnippet>1455</a>                    extra_fn_generics.push(<span class="macro">quote!</span> { #generic: FnMut(#item) });
 <a href=#1456 id=1456 data-nosnippet>1456</a>                }
 <a href=#1457 id=1457 data-nosnippet>1457</a>
 <a href=#1458 id=1458 data-nosnippet>1458</a>                net_out_params.push(<span class="macro">quote!</span> {
@@ -1518,7 +1518,7 @@
 <a href=#1518 id=1518 data-nosnippet>1518</a>
 <a href=#1519 id=1519 data-nosnippet>1519</a>                <span class="kw">for </span>(generic, item) <span class="kw">in </span>generics.iter().zip(items) {
 <a href=#1520 id=1520 data-nosnippet>1520</a>                    extra_fn_generics.push(
-<a href=#1521 id=1521 data-nosnippet>1521</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #item&gt; + Unpin + <span class="lifetime">'a </span>},
+<a href=#1521 id=1521 data-nosnippet>1521</a>                        <span class="macro">quote!</span> { #generic: __root_dfir_rs::futures::Stream&lt;Item = #item&gt; + Unpin },
 <a href=#1522 id=1522 data-nosnippet>1522</a>                    );
 <a href=#1523 id=1523 data-nosnippet>1523</a>                }
 <a href=#1524 id=1524 data-nosnippet>1524</a>
@@ -1567,11 +1567,11 @@
 <a href=#1567 id=1567 data-nosnippet>1567</a>                .collect();
 <a href=#1568 id=1568 data-nosnippet>1568</a>
 <a href=#1569 id=1569 data-nosnippet>1569</a>            <span class="kw">let </span>dfir_metrics_ty = <span class="kw">crate</span>::compile::dfir_metrics_state_type(<span class="kw-2">&amp;</span>as_code_options, <span class="kw-2">&amp;</span>root);
-<a href=#1570 id=1570 data-nosnippet>1570</a>            <span class="kw">let </span>ret_type: syn::Type = <span class="macro">syn::parse_quote!</span> { #root::runtime_support::dfir_rs::scheduled::context::Dfir&lt;<span class="kw">impl </span>#root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth&lt;Metrics = #dfir_metrics_ty&gt; + <span class="lifetime">'a</span>&gt; };
+<a href=#1570 id=1570 data-nosnippet>1570</a>            <span class="kw">let </span>ret_type: syn::Type = <span class="macro">syn::parse_quote!</span> { #root::runtime_support::dfir_rs::scheduled::context::Dfir&lt;<span class="kw">impl </span>#root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth&lt;Metrics = #dfir_metrics_ty&gt;&gt; };
 <a href=#1571 id=1571 data-nosnippet>1571</a>
 <a href=#1572 id=1572 data-nosnippet>1572</a>            <span class="kw">let </span>func = <span class="macro">syn::parse_quote!</span> {
 <a href=#1573 id=1573 data-nosnippet>1573</a>                <span class="attr">#[allow(unused, non_snake_case, clippy::suspicious_else_formatting, clippy::clone_on_copy)]
-<a href=#1574 id=1574 data-nosnippet>1574</a>                </span><span class="kw">pub fn </span>#fn_ident&lt;<span class="lifetime">'a</span>, #(#extra_fn_generics),<span class="kw-2">*</span>&gt;(#(#all_params),<span class="kw-2">*</span>) -&gt; #ret_type {
+<a href=#1574 id=1574 data-nosnippet>1574</a>                </span><span class="kw">pub fn </span>#fn_ident&lt;#(#extra_fn_generics),<span class="kw-2">*</span>&gt;(#(#all_params),<span class="kw-2">*</span>) -&gt; #ret_type {
 <a href=#1575 id=1575 data-nosnippet>1575</a>                    #(#extra_destructure)*
 <a href=#1576 id=1576 data-nosnippet>1576</a>                    #dfir_tokens
 <a href=#1577 id=1577 data-nosnippet>1577</a>                }

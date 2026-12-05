@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_pipes/src/push/resolve_futures.rs`."><title>resolve_futures.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="dfir_pipes" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (5989b83b1 2026-12-03)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_pipes/push/</div>resolve_futures.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! [`ResolveFutures`] push operator for resolving futures and pushing their outputs downstream.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_pipes/src/push/resolve_futures.rs`."><title>resolve_futures.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="dfir_pipes" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (61893d563 2026-12-04)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_pipes/push/</div>resolve_futures.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! [`ResolveFutures`] push operator for resolving futures and pushing their outputs downstream.
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>core::borrow::BorrowMut;
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>core::marker::PhantomData;
@@ -17,23 +17,23 @@
 <a href=#17 id=17 data-nosnippet>17</a>    /// `Queue` is expected to be either [`futures_util::stream::FuturesOrdered`] or [`futures_util::stream::FuturesUnordered`]
 <a href=#18 id=18 data-nosnippet>18</a>    /// (or a mutable reference thereof).
 <a href=#19 id=19 data-nosnippet>19</a>    </span><span class="attr">#[must_use = <span class="string">"`Push`es do nothing unless items are pushed into them"</span>]
-<a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">pub struct </span>ResolveFutures&lt;Psh, Queue, QueueInner&gt; {
+<a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">pub struct </span>ResolveFutures&lt;<span class="lifetime">'w</span>, Psh, Queue, QueueInner&gt; {
 <a href=#21 id=21 data-nosnippet>21</a>        <span class="attr">#[pin]
 <a href=#22 id=22 data-nosnippet>22</a>        </span>push: Psh,
 <a href=#23 id=23 data-nosnippet>23</a>        queue: Queue,
 <a href=#24 id=24 data-nosnippet>24</a>        <span class="comment">// If `Some`, this waker will schedule future ticks, so all futures should be driven
 <a href=#25 id=25 data-nosnippet>25</a>        // by it. If `None`, the subgraph execution should block until all futures are resolved.
-<a href=#26 id=26 data-nosnippet>26</a>        </span>subgraph_waker: <span class="prelude-ty">Option</span>&lt;Waker&gt;,
+<a href=#26 id=26 data-nosnippet>26</a>        </span>subgraph_waker: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'w </span>Waker&gt;,
 <a href=#27 id=27 data-nosnippet>27</a>
 <a href=#28 id=28 data-nosnippet>28</a>        _phantom: PhantomData&lt;QueueInner&gt;,
 <a href=#29 id=29 data-nosnippet>29</a>    }
 <a href=#30 id=30 data-nosnippet>30</a>}
 <a href=#31 id=31 data-nosnippet>31</a>
-<a href=#32 id=32 data-nosnippet>32</a><span class="kw">impl</span>&lt;Psh, Queue, QueueInner&gt; ResolveFutures&lt;Psh, Queue, QueueInner&gt; {
+<a href=#32 id=32 data-nosnippet>32</a><span class="kw">impl</span>&lt;<span class="lifetime">'w</span>, Psh, Queue, QueueInner&gt; ResolveFutures&lt;<span class="lifetime">'w</span>, Psh, Queue, QueueInner&gt; {
 <a href=#33 id=33 data-nosnippet>33</a>    <span class="doccomment">/// Create with the given queue and following push.
 <a href=#34 id=34 data-nosnippet>34</a>    ///
 <a href=#35 id=35 data-nosnippet>35</a>    /// If `subgraph_waker` is `Some`, the queue will be polled with this waker.
-<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const fn </span>new&lt;Fut&gt;(queue: Queue, subgraph_waker: <span class="prelude-ty">Option</span>&lt;Waker&gt;, push: Psh) -&gt; <span class="self">Self
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const fn </span>new&lt;Fut&gt;(queue: Queue, subgraph_waker: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'w </span>Waker&gt;, push: Psh) -&gt; <span class="self">Self
 <a href=#37 id=37 data-nosnippet>37</a>    </span><span class="kw">where
 <a href=#38 id=38 data-nosnippet>38</a>        </span>Psh: Push&lt;Fut::Output, ()&gt;,
 <a href=#39 id=39 data-nosnippet>39</a>        Queue: BorrowMut&lt;QueueInner&gt;,
@@ -67,7 +67,7 @@
 <a href=#67 id=67 data-nosnippet>67</a>                    .poll_ready(<span class="kw">crate</span>::Context::from_task(ctx))
 <a href=#68 id=68 data-nosnippet>68</a>            );
 <a href=#69 id=69 data-nosnippet>69</a>
-<a href=#70 id=70 data-nosnippet>70</a>            <span class="kw">let </span>poll_result = <span class="kw">if let </span><span class="prelude-val">Some</span>(w) = this.subgraph_waker.as_ref() {
+<a href=#70 id=70 data-nosnippet>70</a>            <span class="kw">let </span>poll_result = <span class="kw">if let </span><span class="prelude-val">Some</span>(w) = <span class="kw-2">*</span>this.subgraph_waker {
 <a href=#71 id=71 data-nosnippet>71</a>                Stream::poll_next(
 <a href=#72 id=72 data-nosnippet>72</a>                    Pin::new(this.queue.borrow_mut()),
 <a href=#73 id=73 data-nosnippet>73</a>                    <span class="kw-2">&amp;mut </span>Context::&lt;<span class="lifetime">'_</span>&gt;::from_waker(w),
@@ -99,7 +99,7 @@
 <a href=#99 id=99 data-nosnippet>99</a>}
 <a href=#100 id=100 data-nosnippet>100</a>
 <a href=#101 id=101 data-nosnippet>101</a><span class="comment">// TODO(mingwei): support arbitrary metadata
-<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">impl</span>&lt;Psh, Queue, QueueInner, Fut&gt; Push&lt;Fut, ()&gt; <span class="kw">for </span>ResolveFutures&lt;Psh, Queue, QueueInner&gt;
+<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">impl</span>&lt;Psh, Queue, QueueInner, Fut&gt; Push&lt;Fut, ()&gt; <span class="kw">for </span>ResolveFutures&lt;<span class="lifetime">'_</span>, Psh, Queue, QueueInner&gt;
 <a href=#103 id=103 data-nosnippet>103</a><span class="kw">where
 <a href=#104 id=104 data-nosnippet>104</a>    </span>Psh: Push&lt;Fut::Output, ()&gt;,
 <a href=#105 id=105 data-nosnippet>105</a>    Queue: BorrowMut&lt;QueueInner&gt;,
@@ -118,7 +118,7 @@
 <a href=#118 id=118 data-nosnippet>118</a>        <span class="kw">let </span>this = <span class="self">self</span>.project();
 <a href=#119 id=119 data-nosnippet>119</a>        this.queue.borrow_mut().extend(core::iter::once(item));
 <a href=#120 id=120 data-nosnippet>120</a>
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(waker) = this.subgraph_waker.as_ref() {
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(waker) = <span class="kw-2">*</span>this.subgraph_waker {
 <a href=#122 id=122 data-nosnippet>122</a>            <span class="comment">// If `subgraph_waker` is `Some`:
 <a href=#123 id=123 data-nosnippet>123</a>            // We MUST poll the queue stream to ensure that the futures begin.
 <a href=#124 id=124 data-nosnippet>124</a>            // We use `this.subgraph_waker` to poll the queue stream, which means the futures are driven
