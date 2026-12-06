@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = 
 {
-  "lastUpdate": 1796474639244,
+  "lastUpdate": 1796561019138,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -328448,6 +328448,214 @@ window.BENCHMARK_DATA =
             "name": "raft_bench",
             "value": 1323174.4,
             "range": "± 11168.9",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel",
+            "email": "mingwei.samuel@gmail.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "75ec6825645a444faf68983e97bcfff237b1850c",
+          "message": "refactor(hydro_lang): drop the vestigial `'a` from generated embedded function signatures (#3400)\n\nSince embedded functions take their self ID, inputs, outputs and network\nchannels by\nvalue (#3330, #3331, #3332, #3361), the `'a` lifetime parameter did no\nwork: it only\nbounded the caller's generics (`__Out0: FnMut(T) + 'a`) and the return\ntype\n(`Dfir<impl TickClosureBoth<..> + 'a>`). Return-position `impl Trait`\ncaptures the\nfunction's type parameters in every edition, so the graph's\n`'static`-ness already follows\nfrom the generics; the explicit lifetime just made the signature noisier\nand hinted at a\nborrow that no longer exists (the one #3232 was about).\n\nGenerated signatures go from\n\npub fn f<'a, __In0: Stream<..> + Unpin + 'a, __Out0: FnMut(T) + 'a>(..)\n        -> Dfir<impl TickClosureBoth<Metrics = ()> + 'a>\n\nto\n\n    pub fn f<__In0: Stream<..> + Unpin, __Out0: FnMut(T)>(..)\n        -> Dfir<impl TickClosureBoth<Metrics = ()>>\n\nFiles for this step: `hydro_lang/src/compile/embedded.rs` (7 one-token\nedits) and the two\n`capitalize_embedded_codegen*` snapshots. (The other modified files in\nthe working copy are\nthe `NetworkSink` change from PR #3399.)\n\nTrybuild's generated signature keeps its `'a`, since its parameters may\ngenuinely borrow.\n\nVerified: `hydro_test_embedded` (17 tests — covers generic-less\nfunctions, i.e. `fn f<>()`,\nand the `'static` coercion in the #3232 reproduction), `hydro_test`\ncodegen snapshots\nupdated, clippy `--all-features -D warnings` on\nhydro_lang/hydro_test/hydro_test_embedded,\nnightly fmt.\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-05T03:31:20Z",
+          "url": "https://github.com/hydro-project/hydro/commit/75ec6825645a444faf68983e97bcfff237b1850c"
+        },
+        "date": 1796561019071,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 311013,
+            "range": "± 3277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 6528008,
+            "range": "± 122376",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 6841538,
+            "range": "± 28643",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 14433,
+            "range": "± 370",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 11260305,
+            "range": "± 129744",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 1228221,
+            "range": "± 9924",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 1296363,
+            "range": "± 14652",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 45722860,
+            "range": "± 1061331",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 6530890,
+            "range": "± 9503",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 44549071,
+            "range": "± 554671",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 6533373,
+            "range": "± 30247",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 6841027,
+            "range": "± 45436",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 38769214,
+            "range": "± 461100",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 3899,
+            "range": "± 30",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 24557,
+            "range": "± 91",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 6378,
+            "range": "± 74",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 6570,
+            "range": "± 58",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 527823,
+            "range": "± 3509",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 54492,
+            "range": "± 754",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 41488,
+            "range": "± 225",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 15039,
+            "range": "± 117",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 6445,
+            "range": "± 113",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1118,
+            "range": "± 30",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 72659,
+            "range": "± 415",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 76268,
+            "range": "± 500",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 6870,
+            "range": "± 27",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 15498,
+            "range": "± 105",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 27663,
+            "range": "± 592",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 7087,
+            "range": "± 96",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 226920,
+            "range": "± 735.93",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1172930.6,
+            "range": "± 55199.92",
             "unit": "ops/s"
           }
         ]
