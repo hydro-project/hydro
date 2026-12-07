@@ -400,13 +400,16 @@ pub struct DebugInstantiateFinalized {
     connect_fn: Option<Box<dyn FnOnce()>>,
 }
 
-/// The sending end of a network channel, as handed to the generated DFIR by a
-/// [`Deploy`] backend, and how the generated code drives
-/// it. See [`Deploy::network_sink`].
+/// The sending end of a network channel, as returned by a [`Deploy`] backend's `*_sink_source`
+/// methods (see [`Deploy::o2o_sink_source`]), and how the generated DFIR drives it.
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "build-time IR; held in the boxed `DebugInstantiateFinalized`"
+#[cfg_attr(
+    feature = "build",
+    expect(
+        clippy::large_enum_variant,
+        reason = "build-time IR; held in the boxed `DebugInstantiateFinalized`. `syn::Expr` is \
+                  only large with `syn/full`, which `build` pulls in via `dfir_lang`."
+    )
 )]
 pub enum NetworkSink {
     /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
@@ -420,6 +423,14 @@ pub enum NetworkSink {
     /// operator is evaluated on every tick and taking the callback by value would consume it on
     /// the first.
     Callback(syn::Ident),
+}
+
+impl NetworkSink {
+    /// Tags the sending end of a `(sink, source)` expression pair as a [`NetworkSink::Sink`], for
+    /// backends whose sending ends are all [`futures::Sink`]s.
+    pub fn sink_source((sink, source): (syn::Expr, syn::Expr)) -> (Self, syn::Expr) {
+        (Self::Sink(sink), source)
+    }
 }
 
 impl From<DebugInstantiateFinalized> for DebugInstantiate {
@@ -1804,7 +1815,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: D::network_sink(sink_expr),
+                        sink: sink_expr,
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -7421,7 +7432,7 @@ fn instantiate_network<'a, D>(
     name: Option<&str>,
     networking_info: &crate::networking::NetworkingInfo,
     external_types: Option<(&syn::Type, &syn::Type)>,
-) -> (syn::Expr, syn::Expr, Box<dyn FnOnce()>)
+) -> (NetworkSink, syn::Expr, Box<dyn FnOnce()>)
 where
     D: Deploy<'a>,
 {

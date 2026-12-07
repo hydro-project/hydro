@@ -36,6 +36,7 @@ use crate::compile::deploy::DeployResult;
 use crate::compile::deploy_provider::{
     ClusterSpec, Deploy, ExternalSpec, Node, ProcessSpec, RegisterPort,
 };
+use crate::compile::ir::NetworkSink;
 use crate::compile::trybuild::generate::{LinkingMode, create_graph_trybuild};
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, NetworkHint};
@@ -1017,7 +1018,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1025,10 +1026,10 @@ impl<'a> Deploy<'a> for DockerDeploy {
             _ => panic!("Unsupported networking info: {:?}", networking_info),
         }
 
-        deploy_containerized_o2o(
+        NetworkSink::sink_source(deploy_containerized_o2o(
             &p2.name,
             name.expect("channel name is required for containerized deployment"),
-        )
+        ))
     }
 
     #[instrument(level = "trace", skip_all, fields(p1 = p1.name, %p1_port, p2 = p2.name, %p2_port))]
@@ -1055,7 +1056,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1063,9 +1064,9 @@ impl<'a> Deploy<'a> for DockerDeploy {
             _ => panic!("Unsupported networking info: {:?}", networking_info),
         }
 
-        deploy_containerized_o2m(
+        NetworkSink::sink_source(deploy_containerized_o2m(
             name.expect("channel name is required for containerized deployment"),
-        )
+        ))
     }
 
     #[instrument(level = "trace", skip_all, fields(p1 = p1.name, %p1_port, c2 = c2.name, %c2_port))]
@@ -1092,7 +1093,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1100,10 +1101,10 @@ impl<'a> Deploy<'a> for DockerDeploy {
             _ => panic!("Unsupported networking info: {:?}", networking_info),
         }
 
-        deploy_containerized_m2o(
+        NetworkSink::sink_source(deploy_containerized_m2o(
             &p2.name,
             name.expect("channel name is required for containerized deployment"),
-        )
+        ))
     }
 
     #[instrument(level = "trace", skip_all, fields(c1 = c1.name, %c1_port, p2 = p2.name, %p2_port))]
@@ -1130,7 +1131,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1138,9 +1139,9 @@ impl<'a> Deploy<'a> for DockerDeploy {
             _ => panic!("Unsupported networking info: {:?}", networking_info),
         }
 
-        deploy_containerized_m2m(
+        NetworkSink::sink_source(deploy_containerized_m2m(
             name.expect("channel name is required for containerized deployment"),
-        )
+        ))
     }
 
     #[instrument(level = "trace", skip_all, fields(c1 = c1.name, %c1_port, c2 = c2.name, %c2_port))]

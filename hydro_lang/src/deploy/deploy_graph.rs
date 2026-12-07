@@ -30,6 +30,7 @@ use crate::compile::builder::ExternalPortId;
 use crate::compile::deploy_provider::{
     ClusterSpec, Deploy, ExternalSpec, IntoProcessSpec, Node, ProcessSpec, RegisterPort,
 };
+use crate::compile::ir::NetworkSink;
 use crate::compile::trybuild::generate::{
     HYDRO_RUNTIME_FEATURES, LinkingMode, TrybuildConfig, create_graph_trybuild,
 };
@@ -64,7 +65,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -73,11 +74,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let p1_port = p1_port.as_str();
         let p2_port = p2_port.as_str();
-        deploy_o2o(
+        NetworkSink::sink_source(deploy_o2o(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             p1_port,
             p2_port,
-        )
+        ))
     }
 
     fn o2o_connect(
@@ -113,7 +114,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -122,11 +123,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let p1_port = p1_port.as_str();
         let c2_port = c2_port.as_str();
-        deploy_o2m(
+        NetworkSink::sink_source(deploy_o2m(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             p1_port,
             c2_port,
-        )
+        ))
     }
 
     fn o2m_connect(
@@ -174,7 +175,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -183,11 +184,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let c1_port = c1_port.as_str();
         let p2_port = p2_port.as_str();
-        deploy_m2o(
+        NetworkSink::sink_source(deploy_m2o(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             c1_port,
             p2_port,
-        )
+        ))
     }
 
     fn m2o_connect(
@@ -227,7 +228,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -236,11 +237,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let c1_port = c1_port.as_str();
         let c2_port = c2_port.as_str();
-        deploy_m2m(
+        NetworkSink::sink_source(deploy_m2m(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             c1_port,
             c2_port,
-        )
+        ))
     }
 
     fn m2m_connect(

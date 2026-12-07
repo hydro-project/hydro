@@ -22,6 +22,7 @@ use stageleft::{QuotedWithContext, RuntimeData};
 use super::deploy_runtime_maelstrom::*;
 use crate::compile::builder::ExternalPortId;
 use crate::compile::deploy_provider::{ClusterSpec, Deploy, Node, RegisterPort};
+use crate::compile::ir::NetworkSink;
 use crate::compile::trybuild::generate::{
     ExampleBuildConfig, LinkingMode, TrybuildConfig, compile_trybuild_example,
     create_graph_trybuild,
@@ -57,7 +58,7 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         panic!("Maelstrom deployment does not support processes, only clusters")
     }
 
@@ -79,7 +80,7 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         panic!("Maelstrom deployment does not support processes, only clusters")
     }
 
@@ -101,7 +102,7 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         panic!("Maelstrom deployment does not support processes, only clusters")
     }
 
@@ -123,7 +124,7 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         use crate::networking::{NetworkingInfo, TcpFault};
         match networking_info {
             NetworkingInfo::Tcp { fault } => match (fault, env.nemesis.as_deref()) {
@@ -142,7 +143,9 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
                 unreachable!("`EMBEDDED` channels are only supported by the embedded backend")
             }
         }
-        deploy_maelstrom_m2m(RuntimeData::new("__hydro_lang_maelstrom_meta"))
+        NetworkSink::sink_source(deploy_maelstrom_m2m(RuntimeData::new(
+            "__hydro_lang_maelstrom_meta",
+        )))
     }
 
     fn m2m_connect(
