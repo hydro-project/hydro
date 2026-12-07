@@ -48,7 +48,7 @@ use dfir_lang::diagnostic::Diagnostics;
 use dfir_lang::graph::{AsCodeOptions, DfirGraph};
 use futures::{Sink, Stream};
 use proc_macro2::Span;
-use quote::quote;
+use quote::{ToTokens, quote};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use slotmap::SparseSecondaryMap;
@@ -526,10 +526,12 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
     /// which never pend, so they are called directly rather than driven as a `Sink`.
     ///
     /// The `*_sink_source` methods return the callback's binding (hoisted into the generated
-    /// function's prologue), so it is borrowed here: the expression is evaluated inside the tick
-    /// closure on every tick, and moving the callback in would consume it on the first tick.
+    /// function's prologue); the emitter borrows it on each tick.
     fn network_sink(sink: syn::Expr) -> NetworkSink {
-        NetworkSink::Callback(syn::parse_quote!(&mut #sink))
+        // `*_sink_source` above always return a bare ident (`__network_out_<name>`).
+        let ident = syn::parse2(sink.to_token_stream())
+            .expect("embedded network sink is always a bare binding identifier");
+        NetworkSink::Callback(ident)
     }
 
     fn o2o_connect(

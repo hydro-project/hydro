@@ -2396,7 +2396,8 @@ impl DfirBuilder for SimBuilder {
         networking_info: &crate::networking::NetworkingInfo,
     ) {
         use crate::networking::{EmbeddedFault, NetworkingInfo, TcpFault, UdpFault};
-        // The simulator's channels are in-memory `Sink`s (see `SimDeploy`), bound below.
+        // `SimDeploy` hands over a bare ident, which this builder binds to an in-memory channel and
+        // drives itself (via `try_send` in a `for_each` below), so the sink is never `dest_sink`-ed.
         let NetworkSink::Sink(sink) = sink else {
             unreachable!("SimDeploy does not override `Deploy::network_sink`");
         };

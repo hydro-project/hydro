@@ -404,6 +404,10 @@ pub struct DebugInstantiateFinalized {
 /// [`Deploy`] backend, and how the generated code drives
 /// it. See [`Deploy::network_sink`].
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "build-time IR; held in the boxed `DebugInstantiateFinalized`"
+)]
 pub enum NetworkSink {
     /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
     /// backpressure (return `Pending`).
@@ -411,19 +415,11 @@ pub enum NetworkSink {
     /// A plain `FnMut(Item)` callback: invoked synchronously via `for_each`. Unlike a sink, a
     /// callback can never pend, so the generated dataflow stays free of async machinery.
     ///
-    /// The expression is evaluated inside the tick closure on every tick, so to reuse one
-    /// callback across ticks it should be a mutable borrow of a binding declared outside (e.g.
-    /// `&mut callback`), as `for_each` would otherwise take it by value.
-    Callback(syn::Expr),
-}
-
-impl NetworkSink {
-    /// The underlying expression, whichever way it is driven.
-    pub fn expr(&self) -> &syn::Expr {
-        match self {
-            NetworkSink::Sink(expr) | NetworkSink::Callback(expr) => expr,
-        }
-    }
+    /// Holds the identifier of a binding declared outside the tick closure (hoisted into the
+    /// generated function's prologue). The emitter borrows it (`for_each(&mut ident)`), since the
+    /// operator is evaluated on every tick and taking the callback by value would consume it on
+    /// the first.
+    Callback(syn::Ident),
 }
 
 impl From<DebugInstantiateFinalized> for DebugInstantiate {
@@ -1366,10 +1362,11 @@ impl DfirBuilder for ProdDfirBuilder {
         _networking_info: &crate::networking::NetworkingInfo,
     ) {
         // A `Sink` may pend, so it is driven by the async `dest_sink`; a callback never pends, so
-        // it is simply called via `for_each`, keeping the sending side synchronous.
+        // it is simply called via `for_each`, keeping the sending side synchronous. The callback
+        // binding is borrowed, matching `EmbeddedOutput`: this operator runs on every tick.
         let sink_op: Pipeline = match sink {
             NetworkSink::Sink(sink) => parse_quote!(dest_sink(#sink)),
-            NetworkSink::Callback(callback) => parse_quote!(for_each(#callback)),
+            NetworkSink::Callback(callback) => parse_quote!(for_each(&mut #callback)),
         };
         let sender_builder = self.graph_mut(from);
         if let Some(serialize_pipeline) = serialize {
@@ -2233,9 +2230,18 @@ impl HydroRoot {
 
                 match builders_or_callback {
                     BuildersOrCallback::Builders(graph_builders) => {
+                        // External outputs are always finalized as `NetworkSink::Sink` (see
+                        // `HydroRoot::compile_network`) and driven via `dest_sink`.
                         let sink_expr: syn::Expr = match instantiate_fn {
                             DebugInstantiate::Building => syn::parse_quote!(DUMMY_SINK),
-                            DebugInstantiate::Finalized(finalized) => finalized.sink.expr().clone(),
+                            DebugInstantiate::Finalized(finalized) => {
+                                let NetworkSink::Sink(sink) = &finalized.sink else {
+                                    unreachable!(
+                                        "`SendExternal` is always finalized as `NetworkSink::Sink`"
+                                    );
+                                };
+                                sink.clone()
+                            }
                         };
 
                         graph_builders.create_external_output(
