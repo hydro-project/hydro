@@ -7,6 +7,20 @@ import "./research.module.css";
 
 # Research Publications
 
+## 2027
+
+### [Complete CALM: A Unified Criterion for Coordination](pathname:///papers/complete-calm-cidr27.pdf) (CIDR 2027)
+
+**Joseph M. Hellerstein**
+
+Coordination is often the dominant cost in concurrent systems. When is it intrinsically needed? Too little produces heisenbugs; too much adds latency and sacrifices availability.  CALM, CAP, and CRDTs each answer the question for one class of programs, consistency models, or design patterns, in formalisms that cannot be compared or combined, which leaves developers guessing.
+
+We provide a simple framework that unifies the literature and offers new results.  An *I/O Specification* (spec) is a possibility table containing, for each input, every output a system may produce, with partial orders on inputs and outputs.  Its runs are *consistent* when they are confluent as input grows. *Functional CALM* generalizes the CALM Theorem from Datalog to any function between ordered domains: the runs are consistent exactly when the function is monotone.  *Complete CALM* extends this to nondeterministic specs, where the test is *Lifted Monotonicity*: as inputs grow, there is some common permitted output to grow to. We prove *Complete CAP* as a corollary. Highly Available Transactions, Invariant Confluence, and later CALM refinements map into the same framework.
+
+Prior CALM results stop at monotonicity: for non-monotone specs, they say only that coordination is needed somewhere.  Our framework says exactly what coordination a spec needs, and when.  A non-monotone spec's outputs drive irrevocable *commitments* that are required for consistency, enforceable by coordination mechanisms like locks, atomics, or consensus. A composition of specs has *tight coordination* when the \commitments of an upstream stage are necessary and sufficient for later stages. We show how to order the upstream's outputs to achieve it, explaining designs such as consensus logs in front of a replicated store.
+
+**Links:** [Full paper on arXiv](https://arxiv.org/abs/2602.09435)
+
 ## 2025
 
 ### [Programming Models for Correct and Modular Distributed Systems](http://www2.eecs.berkeley.edu/Pubs/TechRpts/2025/EECS-2025-85.pdf) (PhD Dissertation)
