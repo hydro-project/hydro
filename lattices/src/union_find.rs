@@ -68,7 +68,7 @@ impl<Map> DeepReveal for UnionFind<Map> {
 
 impl<Map, K> UnionFind<Map>
 where
-    Map: MapMut<K, Cell<K>, Key = K, Item = Cell<K>>,
+    Map: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>>,
     K: Copy + Eq,
 {
     /// Union the sets containg `a` and `b`.
@@ -90,7 +90,7 @@ where
 
 impl<MapSelf, K> UnionFind<MapSelf>
 where
-    MapSelf: Map<K, Cell<K>, Key = K, Item = Cell<K>>,
+    MapSelf: Map<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>>,
     K: Copy + Eq,
 {
     /// Returns if `a` and `b` are in the same set.
@@ -125,7 +125,7 @@ where
 
 impl<MapSelf, MapOther, K> Merge<UnionFind<MapOther>> for UnionFind<MapSelf>
 where
-    MapSelf: MapMut<K, Cell<K>, Key = K, Item = Cell<K>>,
+    MapSelf: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>>,
     MapOther: IntoIterator<Item = (K, Cell<K>)>,
     K: Copy + Eq,
 {
@@ -152,8 +152,8 @@ where
 
 impl<MapSelf, MapOther, K> PartialOrd<UnionFind<MapOther>> for UnionFind<MapSelf>
 where
-    MapSelf: MapMut<K, Cell<K>, Key = K, Item = Cell<K>> + MapIter,
-    MapOther: MapMut<K, Cell<K>, Key = K, Item = Cell<K>> + MapIter,
+    MapSelf: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>> + MapIter,
+    MapOther: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>> + MapIter,
     K: Copy + Eq,
 {
     fn partial_cmp(&self, other: &UnionFind<MapOther>) -> Option<Ordering> {
@@ -180,8 +180,8 @@ impl<MapSelf, MapOther> LatticeOrd<UnionFind<MapOther>> for UnionFind<MapSelf> w
 
 impl<MapSelf, MapOther, K> PartialEq<UnionFind<MapOther>> for UnionFind<MapSelf>
 where
-    MapSelf: MapMut<K, Cell<K>, Key = K, Item = Cell<K>> + MapIter,
-    MapOther: MapMut<K, Cell<K>, Key = K, Item = Cell<K>> + MapIter,
+    MapSelf: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>> + MapIter,
+    MapOther: MapMut<K, Cell<K>> + Keyed<Key = K, Item = Cell<K>> + MapIter,
     K: Copy + Eq,
 {
     fn eq(&self, other: &UnionFind<MapOther>) -> bool {
@@ -215,7 +215,10 @@ impl<Map> IsTop for UnionFind<Map> {
 
 impl<Map, K> Atomize for UnionFind<Map>
 where
-    Map: 'static + MapMut<K, Cell<K>, Key = K, Item = Cell<K>> + IntoIterator<Item = (K, Cell<K>)>,
+    Map: 'static
+        + MapMut<K, Cell<K>>
+        + Keyed<Key = K, Item = Cell<K>>
+        + IntoIterator<Item = (K, Cell<K>)>,
     K: 'static + Copy + Eq,
 {
     type Atom = UnionFindSingletonMap<K>;
