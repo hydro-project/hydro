@@ -121,10 +121,26 @@ fn loop_block() {
 #[test]
 fn pull_fold_cuts_pending() {
     let (g, pend) = graph(syn::parse_quote! {
-        source_iter([1, 2, 3]) -> resolve_futures() -> fold(|| 0, |acc, x| *acc += x) -> for_each(std::mem::drop);
+        source_iter([1, 2, 3]) -> flatten_stream_blocking() -> fold(|| 0, |acc, x| *acc += x) -> for_each(std::mem::drop);
     });
     assert!(pend.may_pend());
     assert!(!pend.pivot_may_pend(sg(&g, "fold")));
+}
+
+/// Non-blocking `resolve_futures` polls with `#context`'s waker, so its pull does not pend.
+/// `resolve_futures_blocking` (always in push position) polls with the task context, so it does.
+#[test]
+fn resolve_futures_blocking_pends() {
+    let (g, pend) = graph(syn::parse_quote! {
+        source_iter([1, 2, 3]) -> resolve_futures() -> fold(|| 0, |acc, x| *acc += x) -> for_each(std::mem::drop);
+    });
+    assert!(!pend.may_pend());
+    assert!(!pend.pivot_may_pend(sg(&g, "resolve_futures")));
+
+    let (g, pend) = graph(syn::parse_quote! {
+        source_iter([1, 2, 3]) -> resolve_futures_blocking() -> map(|x| x) -> for_each(std::mem::drop);
+    });
+    assert!(pend.pivot_may_pend(sg(&g, "map")));
 }
 
 /// In push position, an accumulator emits into its output when finalized, so a pending output
@@ -144,20 +160,20 @@ fn push_fold_passes_pending_back() {
 fn anti_join_depends_on_persistence() {
     let (g, pend) = graph(syn::parse_quote! {
         source_iter([(1, 1)]) -> [pos]aj;
-        source_iter([2]) -> resolve_futures() -> [neg]aj;
+        source_iter([2]) -> flatten_stream_blocking() -> [neg]aj;
         aj = anti_join() -> for_each(std::mem::drop);
     });
     assert!(!pend.pivot_may_pend(sg(&g, "anti_join")));
 
     let (g, pend) = graph(syn::parse_quote! {
-        source_iter([(1, 1)]) -> resolve_futures() -> [pos]aj;
+        source_iter([(1, 1)]) -> flatten_stream_blocking() -> [pos]aj;
         source_iter([2]) -> [neg]aj;
         aj = anti_join::<'tick>() -> for_each(std::mem::drop);
     });
     assert!(pend.pivot_may_pend(sg(&g, "anti_join")));
 
     let (g, pend) = graph(syn::parse_quote! {
-        source_iter([(1, 1)]) -> resolve_futures() -> [pos]aj;
+        source_iter([(1, 1)]) -> flatten_stream_blocking() -> [pos]aj;
         source_iter([2]) -> [neg]aj;
         aj = anti_join::<'static, 'tick>() -> for_each(std::mem::drop);
     });
@@ -169,7 +185,7 @@ fn anti_join_depends_on_persistence() {
 #[test]
 fn join_multiset_half_depends_on_persistence() {
     let (g, pend) = graph(syn::parse_quote! {
-        source_iter([(1, 1)]) -> resolve_futures() -> [build]j;
+        source_iter([(1, 1)]) -> flatten_stream_blocking() -> [build]j;
         source_iter([(1, 2)]) -> [probe]j;
         j = join_multiset_half() -> for_each(std::mem::drop);
     });
@@ -177,14 +193,14 @@ fn join_multiset_half_depends_on_persistence() {
 
     let (g, pend) = graph(syn::parse_quote! {
         source_iter([(1, 1)]) -> [build]j;
-        source_iter([(1, 2)]) -> resolve_futures() -> [probe]j;
+        source_iter([(1, 2)]) -> flatten_stream_blocking() -> [probe]j;
         j = join_multiset_half::<'tick>() -> for_each(std::mem::drop);
     });
     assert!(pend.pivot_may_pend(sg(&g, "join_multiset_half")));
 
     let (g, pend) = graph(syn::parse_quote! {
         source_iter([(1, 1)]) -> [build]j;
-        source_iter([(1, 2)]) -> resolve_futures() -> [probe]j;
+        source_iter([(1, 2)]) -> flatten_stream_blocking() -> [probe]j;
         j = join_multiset_half::<'tick, 'static>() -> for_each(std::mem::drop);
     });
     assert!(!pend.pivot_may_pend(sg(&g, "join_multiset_half")));
@@ -196,7 +212,7 @@ fn join_multiset_half_depends_on_persistence() {
 fn join_fused_rhs_swaps_sides() {
     // `join_fused_rhs` drains port `1` and streams port `0` under `'tick`.
     let (g, pend) = graph(syn::parse_quote! {
-        source_iter([(1, 1)]) -> resolve_futures() -> [0]j;
+        source_iter([(1, 1)]) -> flatten_stream_blocking() -> [0]j;
         source_iter([(1, 2)]) -> [1]j;
         j = join_fused_rhs(Fold(|| 0, |acc: &mut i32, x: i32| *acc += x)) -> for_each(std::mem::drop);
     });
@@ -208,7 +224,7 @@ fn join_fused_rhs_swaps_sides() {
 fn join_passes_pending() {
     let (g, pend) = graph(syn::parse_quote! {
         source_iter([(1, 1)]) -> [0]j;
-        source_iter([(1, 2)]) -> resolve_futures() -> [1]j;
+        source_iter([(1, 2)]) -> flatten_stream_blocking() -> [1]j;
         j = join() -> for_each(std::mem::drop);
     });
     assert!(pend.pivot_may_pend(sg(&g, "join")));

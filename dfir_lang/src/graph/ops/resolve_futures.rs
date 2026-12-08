@@ -120,8 +120,9 @@ pub fn resolve_futures_writer(
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
-        // Conservative for the non-blocking variants, which poll with `#context`'s waker and so
-        // never pend.
-        may_pend: true,
+        // Blocking variants poll unresolved futures with the task context, so they pend.
+        // Non-blocking variants poll with `#context`'s waker and never pend, but the push-side
+        // `dfir_pipes::push::ResolveFutures` is typed `CanPend = Yes`.
+        may_pend: blocking || !is_pull,
     })
 }
