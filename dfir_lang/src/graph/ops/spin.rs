@@ -36,7 +36,7 @@ pub const SPIN: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
-    write_fn: |wc @ &WriteContextArgs {
+    write_fn: |&WriteContextArgs {
                    root,
                    context,
                    op_span,
@@ -57,7 +57,8 @@ pub const SPIN: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end: Default::default(),
-            may_pend: wc.any_port_may_pend(),
+            // `pull::once` is typed `Ctx = ()`, `CanPend = No`.
+            may_pend: false,
         })
     },
 };

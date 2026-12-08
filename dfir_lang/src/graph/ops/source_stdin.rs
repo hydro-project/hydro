@@ -64,7 +64,9 @@ pub const SOURCE_STDIN: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
-            may_pend: wc.any_port_may_pend(),
+            // Polls with `#context`'s waker and treats `Pending` as the end of the tick's items, in a
+            // `pull::from_fn` typed `Ctx = ()`, `CanPend = No`.
+            may_pend: false,
         })
     },
 };

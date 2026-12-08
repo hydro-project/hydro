@@ -92,7 +92,7 @@ pub const SOURCE_STREAM: OperatorConstraints = OperatorConstraints {
             // `stream_ready` polls with `#context`'s waker and treats `Pending` as the end of the
             // tick's items, so the pull never pends. `source_file` and `source_interval` reuse
             // this codegen.
-            may_pend: wc.any_port_may_pend(),
+            may_pend: false,
         })
     },
 };
