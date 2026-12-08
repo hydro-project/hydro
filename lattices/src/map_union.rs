@@ -125,8 +125,8 @@ where
 
 impl<MapSelf, MapOther, K, ValSelf, ValOther> PartialOrd<MapUnion<MapOther>> for MapUnion<MapSelf>
 where
-    MapSelf: Map<K, ValSelf, Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
-    MapOther: Map<K, ValOther, Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
+    MapSelf: Map<K, ValSelf> + Keyed<Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
+    MapOther: Map<K, ValOther> + Keyed<Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
     ValSelf: PartialOrd<ValOther> + IsBot,
     ValOther: IsBot,
 {
@@ -184,8 +184,8 @@ impl<MapSelf, MapOther> LatticeOrd<MapUnion<MapOther>> for MapUnion<MapSelf> whe
 
 impl<MapSelf, MapOther, K, ValSelf, ValOther> PartialEq<MapUnion<MapOther>> for MapUnion<MapSelf>
 where
-    MapSelf: Map<K, ValSelf, Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
-    MapOther: Map<K, ValOther, Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
+    MapSelf: Map<K, ValSelf> + Keyed<Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
+    MapOther: Map<K, ValOther> + Keyed<Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
     ValSelf: PartialEq<ValOther> + IsBot,
     ValOther: IsBot,
 {

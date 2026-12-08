@@ -122,10 +122,10 @@ impl<SetSelf, TombstoneSetSelf, SetOther, TombstoneSetOther, Item>
     PartialOrd<SetUnionWithTombstones<SetOther, TombstoneSetOther>>
     for SetUnionWithTombstones<SetSelf, TombstoneSetSelf>
 where
-    SetSelf: Set<Item, Item = Item> + Iter,
-    SetOther: Set<Item, Item = Item> + Iter,
-    TombstoneSetSelf: Set<Item, Item = Item> + Iter,
-    TombstoneSetOther: Set<Item, Item = Item> + Iter,
+    SetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    SetOther: Set<Item> + Collection<Item = Item> + Iter,
+    TombstoneSetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    TombstoneSetOther: Set<Item> + Collection<Item = Item> + Iter,
 {
     fn partial_cmp(
         &self,
@@ -220,10 +220,10 @@ impl<SetSelf, TombstoneSetSelf, SetOther, TombstoneSetOther, Item>
     PartialEq<SetUnionWithTombstones<SetOther, TombstoneSetOther>>
     for SetUnionWithTombstones<SetSelf, TombstoneSetSelf>
 where
-    SetSelf: Set<Item, Item = Item> + Iter,
-    SetOther: Set<Item, Item = Item> + Iter,
-    TombstoneSetSelf: Set<Item, Item = Item> + Iter,
-    TombstoneSetOther: Set<Item, Item = Item> + Iter,
+    SetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    SetOther: Set<Item> + Collection<Item = Item> + Iter,
+    TombstoneSetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    TombstoneSetOther: Set<Item> + Collection<Item = Item> + Iter,
 {
     fn eq(&self, other: &SetUnionWithTombstones<SetOther, TombstoneSetOther>) -> bool {
         if self.set.len() != other.set.len() || self.tombstones.len() != other.tombstones.len() {
