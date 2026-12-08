@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1796653161074,
+  "lastUpdate": 1796742238396,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -328863,6 +328863,214 @@
             "name": "raft_bench",
             "value": 1149122.2,
             "range": "± 23695.01",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel",
+            "email": "mingwei.samuel@gmail.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "7176469a49d63892944e13fc53be02f96a0f26f0",
+          "message": "fix(hydro_lang): embedded network outs are callbacks, not `Sink`s (#3399)\n\nEmbedded codegen emitted every outgoing network channel as\n`dest_sink(sinktools::for_each(callback))`: the host's `FnMut` callback\nwas wrapped in a\n`Sink` adapter and driven through `dest_sink`, which lowers to\n`dfir_pipes::push::sink`\n(`Ctx = task::Context`). That typed the entire sending side as async\neven though the\ncallback can never pend. Plain `embedded_output`s already avoided this\n(`for_each(&mut\nident)`); only network outs went through the generic `Network` emitter,\nwhich received an\nopaque `syn::Expr` from the `Deploy` backend and had no choice but\n`dest_sink`.\n\n- `compile::ir::NetworkSink { Sink(Expr), Callback(Expr) }` says how a\nbackend's sending\nend is driven. `DebugInstantiateFinalized.sink` and\n`DfirBuilder::create_network` carry it;\nthe emitter writes `dest_sink(..)` for `Sink` and `for_each(..)` for\n`Callback`.\n- `Deploy::network_sink(expr) -> NetworkSink` classifies the\n`*_sink_source` results.\nDefault is `Sink`, so the deploy, docker, ECS, maelstrom and sim\nbackends are unchanged\n(the sim builder unwraps `Sink`, since `SimDeploy` doesn't override it).\n- `EmbeddedDeploy` returns the bare callback binding from\n`*_sink_source` and overrides\n`network_sink` to `Callback(&mut binding)`: the expression is evaluated\ninside the tick\nclosure on every tick, so it must borrow rather than move the callback\n(moving made the\n  tick closure `AsyncFnOnce`).\n\nGenerated embedded send side is now `push::for_each(&mut\n__network_out_x)` — `Ctx = (),\nCanPend = No` — which is a prerequisite for the no-async codegen: with\nit, embedded graphs\nare sync-typed end to end. The remaining `send_push(..).await` is the\nvacuous pivot await\nthat codegen change will remove.\n\nVerified: `hydro_test_embedded` (18), `hydro_lang` sim+deploy (380),\n`hydro_test` (70, no\nsnapshot changes — deploy/sim output is byte-identical), precheck clippy\nmatrix\n(`--no-default-features`, `--all-features`, `--features deploy,sim`),\nnightly fmt.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-07T20:16:20Z",
+          "url": "https://github.com/hydro-project/hydro/commit/7176469a49d63892944e13fc53be02f96a0f26f0"
+        },
+        "date": 1796742238321,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 272893,
+            "range": "± 1925",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 5725597,
+            "range": "± 3242",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 6003561,
+            "range": "± 45602",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 12105,
+            "range": "± 146",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 9869992,
+            "range": "± 112641",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 1076027,
+            "range": "± 13862",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 1136828,
+            "range": "± 17112",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 36238266,
+            "range": "± 669223",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 5729600,
+            "range": "± 109196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 37342583,
+            "range": "± 444524",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 5728555,
+            "range": "± 7220",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 6000607,
+            "range": "± 11156",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 31761015,
+            "range": "± 1212413",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 3233,
+            "range": "± 37",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 19083,
+            "range": "± 213",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 5581,
+            "range": "± 55",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 5642,
+            "range": "± 26",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 461739,
+            "range": "± 5460",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 46362,
+            "range": "± 1847",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 35339,
+            "range": "± 346",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 12398,
+            "range": "± 104",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 5599,
+            "range": "± 68",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 835,
+            "range": "± 16",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 61502,
+            "range": "± 420",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 75166,
+            "range": "± 1048",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 5684,
+            "range": "± 35",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 13776,
+            "range": "± 97",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 22674,
+            "range": "± 320",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 4451,
+            "range": "± 321",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 301640,
+            "range": "± 19375.82",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1332000,
+            "range": "± 8512.7",
             "unit": "ops/s"
           }
         ]
