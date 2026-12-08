@@ -256,29 +256,16 @@ pub fn null_write_iterator_fn(
     let iter_type = type_args.first().unwrap_or(&default_type);
 
     if is_pull {
-        quote_spanned! {op_span=>
-            let #ident = #root::dfir_pipes::pull::poll_fn({
-                #(
-                    let mut #inputs = ::std::boxed::Box::pin(#inputs);
-                )*
-                move |_cx| {
-                    // Make sure to poll all `#inputs` to completion.
-                    // NOTE(mingwei): `null()` can only have 0 or 1 inputs, though.
-                    // TODO(mingwei): Do we actually need to poll to completion or can we short-circuit?
-                    #(
-                        let #inputs = #root::dfir_pipes::pull::Pull::pull(
-                            ::std::pin::Pin::as_mut(&mut #inputs),
-                            <_ as #root::dfir_pipes::Context>::from_task(_cx),
-                        );
-                    )*
-                    #(
-                        if let #root::dfir_pipes::pull::PullStep::Pending(_) = #inputs {
-                            return #root::dfir_pipes::pull::PullStep::Pending(#root::dfir_pipes::Yes);
-                        }
-                    )*
-                    #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::Ended(#root::dfir_pipes::Yes)
-                }
-            });
+        // `null()` has at most one input. Drain it so its side effects still happen. (As the
+        // `write_fn` error fallback, the code is discarded, so ignoring other inputs is fine.)
+        if let Some(input) = inputs.first() {
+            quote_spanned! {op_span=>
+                let #ident = #root::dfir_pipes::pull::Pull::null::<#iter_type>(#input);
+            }
+        } else {
+            quote_spanned! {op_span=>
+                let #ident = #root::dfir_pipes::pull::empty::<#iter_type>();
+            }
         }
     } else {
         quote_spanned! {op_span=>
@@ -298,9 +285,8 @@ pub const NULL_WRITE_FN: WriteFn = |write_context_args, _| {
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
-        // In pull position, `null()` is a `poll_fn` typed `CanPend = Yes`. In push position it drops
-        // its outputs.
-        may_pend: write_context_args.is_pull,
+        // In pull position, `null()` drains its input. In push position it drops its outputs.
+        may_pend: write_context_args.is_pull && write_context_args.any_port_may_pend(),
     })
 };
 

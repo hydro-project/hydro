@@ -35,6 +35,7 @@ mod inspect;
 mod iter;
 mod map;
 mod next;
+mod null;
 mod once;
 mod pending;
 mod poll_fn;
@@ -81,6 +82,7 @@ pub use inspect::Inspect;
 pub use iter::Iter;
 pub use map::Map;
 pub use next::Next;
+pub use null::Null;
 pub use once::Once;
 pub use pending::Pending;
 pub use poll_fn::PollFn;
@@ -523,6 +525,17 @@ pub trait Pull {
         F: FnMut(Self::Item) -> B,
     {
         Map::new(self, f)
+    }
+
+    /// Creates a pull that drains this pull, discarding every item, and yields no items of type
+    /// `Item`.
+    ///
+    /// The returned pull pends when this pull pends and ends when this pull ends.
+    fn null<Item>(self) -> Null<Self, Item>
+    where
+        Self: Sized,
+    {
+        Null::new(self)
     }
 
     /// Creates a future that pulls all items and sends them into a [`crate::Sink`].
