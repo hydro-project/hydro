@@ -11,7 +11,7 @@ use cc_traits::SimpleCollectionRef;
 
 #[cfg(feature = "alloc")]
 use crate::Atomize;
-use crate::cc_traits::{Iter, Len, Set};
+use crate::cc_traits::{Collection, Iter, Len, Set};
 use crate::collections::{ArraySet, OptionSet, SingletonSet};
 use crate::{DeepReveal, IsBot, IsTop, LatticeBimorphism, LatticeFrom, LatticeOrd, Merge};
 
@@ -81,8 +81,8 @@ where
 
 impl<SetSelf, SetOther, Item> PartialOrd<SetUnion<SetOther>> for SetUnion<SetSelf>
 where
-    SetSelf: Set<Item, Item = Item> + Iter,
-    SetOther: Set<Item, Item = Item> + Iter,
+    SetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    SetOther: Set<Item> + Collection<Item = Item> + Iter,
 {
     fn partial_cmp(&self, other: &SetUnion<SetOther>) -> Option<Ordering> {
         match self.0.len().cmp(&other.0.len()) {
@@ -117,8 +117,8 @@ impl<SetSelf, SetOther> LatticeOrd<SetUnion<SetOther>> for SetUnion<SetSelf> whe
 
 impl<SetSelf, SetOther, Item> PartialEq<SetUnion<SetOther>> for SetUnion<SetSelf>
 where
-    SetSelf: Set<Item, Item = Item> + Iter,
-    SetOther: Set<Item, Item = Item> + Iter,
+    SetSelf: Set<Item> + Collection<Item = Item> + Iter,
+    SetOther: Set<Item> + Collection<Item = Item> + Iter,
 {
     fn eq(&self, other: &SetUnion<SetOther>) -> bool {
         if self.0.len() != other.0.len() {

@@ -160,8 +160,8 @@ impl<MapSelf, MapOther, K, ValSelf, ValOther, TombstoneSetSelf, TombstoneSetOthe
     PartialOrd<MapUnionWithTombstones<MapOther, TombstoneSetOther>>
     for MapUnionWithTombstones<MapSelf, TombstoneSetSelf>
 where
-    MapSelf: Map<K, ValSelf, Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
-    MapOther: Map<K, ValOther, Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
+    MapSelf: Map<K, ValSelf> + Keyed<Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
+    MapOther: Map<K, ValOther> + Keyed<Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
     ValSelf: PartialOrd<ValOther> + IsBot,
     ValOther: IsBot,
     TombstoneSetSelf: Len + Iter<Item = K> + for<'a> Get<&'a K>,
@@ -264,8 +264,8 @@ impl<MapSelf, MapOther, K, ValSelf, ValOther, TombstoneSetSelf, TombstoneSetOthe
     PartialEq<MapUnionWithTombstones<MapOther, TombstoneSetOther>>
     for MapUnionWithTombstones<MapSelf, TombstoneSetSelf>
 where
-    MapSelf: Map<K, ValSelf, Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
-    MapOther: Map<K, ValOther, Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
+    MapSelf: Map<K, ValSelf> + Keyed<Key = K, Item = ValSelf> + MapIter + SimpleKeyedRef,
+    MapOther: Map<K, ValOther> + Keyed<Key = K, Item = ValOther> + MapIter + SimpleKeyedRef,
     ValSelf: PartialEq<ValOther> + IsBot,
     ValOther: IsBot,
     TombstoneSetSelf: Len + Iter<Item = K> + for<'a> Get<&'a K>,
