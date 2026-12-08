@@ -64,6 +64,20 @@ pub fn resolve_futures_writer(
             quote_spanned! {op_span=> &mut ::std::task::Context::from_waker(#context.waker()) }
         };
 
+        // The blocking pull polls with the task context, so it is a `poll_fn`. The non-blocking pull
+        // ignores the task context, so it is a `from_fn`, typed `Ctx = ()` and `CanPend = No`.
+        let (rest_pull, closure_cx) = if blocking {
+            (
+                quote_spanned! {op_span=> #root::dfir_pipes::pull::poll_fn },
+                quote_spanned! {op_span=> _cx },
+            )
+        } else {
+            (
+                quote_spanned! {op_span=> #root::dfir_pipes::pull::from_fn },
+                quote_spanned! {op_span=> },
+            )
+        };
+
         let if_pending = if blocking {
             // Wait for all items.
             quote_spanned! {op_span=> #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::pending() }
@@ -95,7 +109,7 @@ pub fn resolve_futures_writer(
 
                 #root::dfir_pipes::pull::Pull::chain(
                     #root::dfir_pipes::pull::iter(first_item_opt),
-                    #root::dfir_pipes::pull::poll_fn(|_cx| {
+                    #rest_pull(|#closure_cx| {
                         match #root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx) {
                             ::std::task::Poll::Pending => #if_pending,
                             ::std::task::Poll::Ready(::std::option::Option::Some(item)) => #root::dfir_pipes::pull::PullStep::Ready(item, ()),

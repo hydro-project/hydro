@@ -142,10 +142,10 @@ pub struct OperatorWriteOutput {
     /// An operator's eager step (e.g. `fold` draining its input up front) may only pend through
     /// its inputs, which already report it, so it is not reported separately.
     ///
-    /// Report exactly what the generated code does: `true` iff the pipe may return `Pending`, or
-    /// its `CanPend` type may be `Yes`. Once codegen runs stages deemed synchronous via
-    /// `dfir_pipes::RunSync`, a wrong `false` is a type error in the generated code, and a wrong
-    /// `true` forces an unneeded `.await` on the subgraph, and on the tick if nothing else pends.
+    /// Report exactly what the generated code does: `true` iff the pipe may return `Pending`, its
+    /// `CanPend` type may be `Yes`, or its `Ctx` type may be other than `()`. Once codegen runs
+    /// stages deemed synchronous via `dfir_pipes::RunSync`, a wrong `false` is a type error in the
+    /// generated code, and a wrong `true` forces an unneeded `.await` on the subgraph.
     pub may_pend: bool,
 }
 
