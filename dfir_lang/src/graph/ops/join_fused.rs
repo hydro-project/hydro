@@ -179,6 +179,8 @@ pub const JOIN_FUSED: OperatorConstraints = OperatorConstraints {
                 #lhs_tick_end
                 #rhs_tick_end
             },
+            // Drains its inputs up front, then emits from its own state.
+            may_pend: false,
         })
     },
 };

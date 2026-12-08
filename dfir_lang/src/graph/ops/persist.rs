@@ -133,6 +133,9 @@ pub const PERSIST: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // In pull position, drains its inputs up front, then emits from its own state. In push
+            // position, emits into its outputs when finalized.
+            may_pend: !wc.is_pull && wc.any_port_may_pend(),
         })
     },
 };

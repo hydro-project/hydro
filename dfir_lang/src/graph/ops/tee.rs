@@ -31,7 +31,7 @@ pub const TEE: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
-    write_fn: |&WriteContextArgs {
+    write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
                    op_name,
@@ -76,6 +76,7 @@ pub const TEE: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            may_pend: wc.any_port_may_pend(),
         })
     },
 };

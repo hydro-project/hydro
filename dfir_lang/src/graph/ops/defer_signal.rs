@@ -89,6 +89,8 @@ pub const DEFER_SIGNAL: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // Drains its inputs up front, then emits from its own state.
+            may_pend: false,
         })
     },
 };

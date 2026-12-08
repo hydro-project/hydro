@@ -89,6 +89,10 @@ pub const SOURCE_STREAM: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end: Default::default(),
+            // `stream_ready` polls with `#context`'s waker and treats `Pending` as the end of the
+            // tick's items, so the pull never pends. `source_file` and `source_interval` reuse
+            // this codegen.
+            may_pend: wc.any_port_may_pend(),
         })
     },
 };

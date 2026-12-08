@@ -29,13 +29,16 @@ pub const JOIN_FUSED_RHS: OperatorConstraints = OperatorConstraints {
                    op_span,
                    ident,
                    inputs,
+                   inputs_may_pend,
                    ..
                },
                diagnostics| {
         let inputs = inputs.iter().cloned().rev().collect::<Vec<_>>();
+        let inputs_may_pend = inputs_may_pend.iter().copied().rev().collect::<Vec<_>>();
 
         let wc = WriteContextArgs {
             inputs: &inputs[..],
+            inputs_may_pend: &inputs_may_pend[..],
             ..wc.clone()
         };
 
@@ -44,6 +47,7 @@ pub const JOIN_FUSED_RHS: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end,
+            may_pend,
         } = (super::join_fused_lhs::JOIN_FUSED_LHS.write_fn)(&wc, diagnostics)?;
 
         let write_iterator = quote_spanned! {op_span=>
@@ -56,6 +60,7 @@ pub const JOIN_FUSED_RHS: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end,
+            may_pend,
         })
     },
 };

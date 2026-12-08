@@ -67,6 +67,7 @@ pub const LATTICE_REDUCE: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end,
+            may_pend,
         } = (super::reduce::REDUCE.write_fn)(&wc, diagnostics)?;
 
         let write_iterator = if is_pull {
@@ -96,6 +97,7 @@ pub const LATTICE_REDUCE: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end,
+            may_pend,
         })
     },
 };

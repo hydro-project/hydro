@@ -43,6 +43,7 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
                    work_fn_async,
                    ident,
                    inputs,
+                   inputs_may_pend,
                    is_pull,
                    arguments,
                    ..
@@ -119,6 +120,9 @@ pub const JOIN_FUSED_LHS: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: lhs_tick_end,
+            // `lhs` is drained up front. `rhs` is streamed under `'tick`, and drained then replayed
+            // from a `Vec` under `'static`.
+            may_pend: persistences[1] == Persistence::Tick && inputs_may_pend[1],
         })
     },
 };

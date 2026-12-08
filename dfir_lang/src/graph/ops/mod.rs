@@ -128,6 +128,24 @@ pub struct OperatorWriteOutput {
     /// Code which runs at the end of each tick, after all subgraphs have run.
     /// Used for resetting state with `'tick` persistence.
     pub write_tick_end: TokenStream,
+    /// Whether the operator's pull or push, the value assigned to [`WriteContextArgs::ident`],
+    /// may pend, i.e. suspend the tick until woken.
+    ///
+    /// A stage originates pending only if it polls a future, stream or sink with the pipeline's
+    /// task context (`dest_sink`, `*_blocking`, ...). Pending then flows toward the subgraph's
+    /// pivot: forward through the pull half and backward through the push half (backpressure).
+    /// Codegen calls each subgraph's `write_fn`s in that order, so
+    /// [`WriteContextArgs::inputs_may_pend`] (pull) or [`WriteContextArgs::outputs_may_pend`]
+    /// (push) is already known. Handoffs never pend. Stages which poll with `#context`'s waker,
+    /// like `source_stream`, do not pend: they treat `Pending` as the end of the tick's items.
+    ///
+    /// An operator's eager step (e.g. `fold` draining its input up front) may only pend through
+    /// its inputs, which already report it, so it is not reported separately.
+    ///
+    /// Only over-approximation is safe: once codegen runs stages deemed synchronous via
+    /// `dfir_pipes::RunSync`, a wrong `false` is a type error in the generated code. So this must be
+    /// `true` whenever the pipe's `CanPend` type may be `Yes`, even if it never pends at runtime.
+    pub may_pend: bool,
 }
 
 /// Convenience range: zero or more (any number).
@@ -211,6 +229,7 @@ pub const IDENTITY_WRITE_FN: WriteFn = |write_context_args, _| {
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
+        may_pend: write_context_args.any_port_may_pend(),
     })
 };
 
@@ -278,6 +297,9 @@ pub const NULL_WRITE_FN: WriteFn = |write_context_args, _| {
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
+        // In pull position, `null()` is a `poll_fn` typed `CanPend = Yes`. In push position it drops
+        // its outputs.
+        may_pend: write_context_args.is_pull,
     })
 };
 
@@ -430,6 +452,12 @@ pub struct WriteContextArgs<'a> {
     pub inputs: &'a [Ident],
     /// Output `Sink` operator idents (or ref idents; used for push).
     pub outputs: &'a [Ident],
+    /// For a pull operator, whether each of [`Self::inputs`] may pend. Empty for a push operator.
+    /// See [`OperatorWriteOutput::may_pend`].
+    pub inputs_may_pend: &'a [bool],
+    /// For a push operator, whether each of [`Self::outputs`] may pend. Empty for a pull operator.
+    /// See [`OperatorWriteOutput::may_pend`].
+    pub outputs_may_pend: &'a [bool],
 
     /// Operator name.
     pub op_name: &'static str,
@@ -465,6 +493,15 @@ impl WriteContextArgs<'_> {
             ),
             self.op_span,
         )
+    }
+
+    /// Whether any of [`Self::inputs_may_pend`] (pull) or [`Self::outputs_may_pend`] (push) is
+    /// `true`.
+    pub fn any_port_may_pend(&self) -> bool {
+        self.inputs_may_pend
+            .iter()
+            .chain(self.outputs_may_pend)
+            .any(|&pend| pend)
     }
 
     /// Returns the given number of persistence arguments, defaulting to `'tick` when unspecified.

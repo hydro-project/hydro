@@ -80,7 +80,9 @@ pub fn resolve_futures_writer(
                         ::std::iter::Extend::extend(&mut #futures_ident, ::std::iter::once(fut));
                     }).await;
 
-                    // Ensure the queue starts, by polling it exactly once.
+                    // Ensure the queue starts, by polling it exactly once. The `poll_fn` wrapper
+                    // always returns `Ready`, so this eager step only pends through its input (see
+                    // `OperatorWriteOutput::may_pend`).
                     // This unfortunately means we also need to store the result of the first poll in `first_item_opt`.
                     if let ::std::task::Poll::Ready(opt) = ::std::future::poll_fn(
                         |_cx| ::std::task::Poll::Ready(#root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx))
@@ -118,5 +120,8 @@ pub fn resolve_futures_writer(
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
+        // Conservative for the non-blocking variants, which poll with `#context`'s waker and so
+        // never pend.
+        may_pend: true,
     })
 }
