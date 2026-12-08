@@ -127,6 +127,25 @@ fn pull_fold_cuts_pending() {
     assert!(!pend.pivot_may_pend(sg(&g, "fold")));
 }
 
+/// In pull position, `null()` drains its input and pends iff the input does.
+#[test]
+fn null_pends_iff_input_does() {
+    let (_g, pend) = graph(syn::parse_quote! {
+        source_iter([1, 2, 3]) -> null() -> for_each(|_: ()| {});
+    });
+    assert!(!pend.may_pend());
+
+    let (_g, pend) = graph(syn::parse_quote! {
+        null() -> for_each(|_: ()| {});
+    });
+    assert!(!pend.may_pend());
+
+    let (g, pend) = graph(syn::parse_quote! {
+        source_iter([1, 2, 3]) -> flatten_stream_blocking() -> null() -> for_each(|_: ()| {});
+    });
+    assert!(pend.pivot_may_pend(sg(&g, "null")));
+}
+
 /// Non-blocking `resolve_futures` polls with `#context`'s waker, so its pull does not pend.
 /// `resolve_futures_blocking` (always in push position) polls with the task context, so it does.
 #[test]
