@@ -75,6 +75,8 @@ pub const SOURCE_ITER: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after,
             write_tick_end: Default::default(),
+            // `pull::iter` is typed `Ctx = ()`, `CanPend = No`.
+            may_pend: false,
         })
     },
 };

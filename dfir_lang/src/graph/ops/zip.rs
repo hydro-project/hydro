@@ -97,6 +97,8 @@ pub const ZIP: OperatorConstraints = OperatorConstraints {
                 #write_tick_end_lhs
                 #write_tick_end_rhs
             },
+            // Drains its inputs up front, then emits from its own state.
+            may_pend: false,
         })
     },
 };

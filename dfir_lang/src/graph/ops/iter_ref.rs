@@ -66,6 +66,8 @@ pub const ITER_REF: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // `pull::iter` is typed `Ctx = ()`, `CanPend = No`.
+            may_pend: false,
         })
     },
 };

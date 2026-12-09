@@ -42,6 +42,7 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
                      ident,
                      is_pull,
                      inputs,
+                     inputs_may_pend,
                      ..
                  },
                  diagnostics| {
@@ -161,6 +162,9 @@ pub const JOIN_MULTISET_HALF: OperatorConstraints = OperatorConstraints {
                 #write_tick_end_build
                 #write_tick_end_probe
             },
+            // `build` is drained up front. `probe` is streamed under `'tick`, and drained then
+            // replayed from a `Vec` under `'static`.
+            may_pend: !probe_persist && inputs_may_pend[1],
         })
     },
 };

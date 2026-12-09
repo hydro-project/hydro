@@ -30,7 +30,7 @@ pub const SORT_BY_KEY: OperatorConstraints = OperatorConstraints {
     ports_inn: None,
     ports_out: None,
     input_delaytype_fn: |_| None,
-    write_fn: |&WriteContextArgs {
+    write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
                    work_fn_async,
@@ -75,6 +75,9 @@ pub const SORT_BY_KEY: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // In pull position, drains its inputs up front, then emits from its own state. In push
+            // position, emits into its outputs when finalized.
+            may_pend: !wc.is_pull && wc.any_port_may_pend(),
         })
     },
 };

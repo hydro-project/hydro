@@ -23,7 +23,8 @@ use super::ops::{
 use super::{
     CONTEXT, Color, DiMulGraph, GRAPH, GraphEdgeId, GraphLoopId, GraphNode, GraphNodeId,
     GraphSubgraphId, HANDOFF_NODE_STR, HandoffKind, MODULE_BOUNDARY_NODE_STR, OperatorInstance,
-    PortIndexValue, SINGLETON_SLOT_NODE_STR, Varname, change_spans, get_operator_generics,
+    PendAnalysis, PortIndexValue, SINGLETON_SLOT_NODE_STR, Varname, change_spans,
+    get_operator_generics,
 };
 use crate::diagnostic::{Diagnostic, Diagnostics, Level};
 use crate::pretty_span::{PrettyRowCol, PrettySpan};
@@ -1251,6 +1252,19 @@ impl DfirGraph {
         prefix: TokenStream,
         diagnostics: &mut Diagnostics,
     ) -> Result<TokenStream, Diagnostics> {
+        self.as_code_with_pend(root, options, prefix, diagnostics)
+            .map(|(code, _pend)| code)
+    }
+
+    /// Like [`Self::as_code_with_options`], and also returns the [`PendAnalysis`] computed while
+    /// generating the code.
+    pub fn as_code_with_pend(
+        &self,
+        root: &TokenStream,
+        options: &AsCodeOptions,
+        prefix: TokenStream,
+        diagnostics: &mut Diagnostics,
+    ) -> Result<(TokenStream, PendAnalysis), Diagnostics> {
         let df = Ident::new(GRAPH, Span::call_site());
         let context = Ident::new(CONTEXT, Span::call_site());
         // Tick-local bump-allocated Vec handoff declarations (inside the tick closure).
@@ -1447,6 +1461,9 @@ impl DfirGraph {
 
         let mut op_prologue_code = Vec::new();
         let mut op_tick_end_code = Vec::new();
+        let mut pend_analysis = PendAnalysis::default();
+        // Each operator's `OperatorWriteOutput::may_pend`.
+        let mut op_may_pend: SecondaryMap<GraphNodeId, bool> = SecondaryMap::new();
 
         // Stack-based hierarchical code generation.
         // Each entry is (loop_id, body_tokens) for an open loop context.
@@ -1824,6 +1841,31 @@ impl DfirGraph {
 
                             let is_pull = idx < pull_to_push_idx;
 
+                            // `nodes_iter` visits each operator's leaf-side neighbors within the
+                            // subgraph before the operator itself. Neighbors outside the subgraph
+                            // are handoffs, which never pend.
+                            let neighbor_may_pend = |neighbor_id: GraphNodeId| {
+                                self.node_subgraph(neighbor_id) == Some(subgraph_id)
+                                    && op_may_pend[neighbor_id]
+                            };
+                            let (inputs_may_pend, outputs_may_pend) = if is_pull {
+                                let inputs_may_pend = input_edges
+                                    .iter()
+                                    .map(|&(_port, edge_id)| {
+                                        neighbor_may_pend(self.edge(edge_id).0)
+                                    })
+                                    .collect::<Vec<_>>();
+                                (inputs_may_pend, Vec::new())
+                            } else {
+                                let outputs_may_pend = output_edges
+                                    .iter()
+                                    .map(|&(_port, edge_id)| {
+                                        neighbor_may_pend(self.edge(edge_id).1)
+                                    })
+                                    .collect::<Vec<_>>();
+                                (Vec::new(), outputs_may_pend)
+                            };
+
                             // There's a bit of dark magic hidden in `Span`s... you'd think it's just a `file:line:column`,
                             // but it has one extra bit of info for _name resolution_, used for `Ident`s. `Span::call_site()`
                             // has the (unhygienic) resolution we want, an ident is just solely determined by its string name,
@@ -1898,6 +1940,8 @@ impl DfirGraph {
                                 is_pull,
                                 inputs: &inputs,
                                 outputs: &outputs,
+                                inputs_may_pend: &inputs_may_pend,
+                                outputs_may_pend: &outputs_may_pend,
                                 op_name,
                                 op_inst,
                                 arguments,
@@ -1911,6 +1955,7 @@ impl DfirGraph {
                                 write_iterator,
                                 write_iterator_after,
                                 write_tick_end,
+                                may_pend,
                             } = write_result.unwrap_or_else(|()| {
                                 assert!(
                                     diagnostics.has_error(),
@@ -1922,8 +1967,11 @@ impl DfirGraph {
                                     write_iterator: null_write_iterator_fn(&context_args),
                                     write_iterator_after: Default::default(),
                                     write_tick_end: Default::default(),
+                                    may_pend: true,
                                 }
                             });
+                            op_may_pend.insert(node_id, may_pend);
+                            pend_analysis.may_pend |= may_pend;
 
                             // The `work_fn` / `work_fn_async` thunks exist purely so that work done
                             // by an operator outside of the pull/push pipeline (e.g. `fold`
@@ -2093,6 +2141,17 @@ impl DfirGraph {
                             subgraph_op_iter_after_code.push(write_iterator_after);
                         }
                     }
+
+                    // The pivot joins the last pull to the first push. A missing half is a
+                    // handoff, which never pends.
+                    let pivot_may_pend = pull_half
+                        .last()
+                        .into_iter()
+                        .chain(push_half.first())
+                        .any(|&node_id| op_may_pend[node_id]);
+                    pend_analysis
+                        .subgraph_pivot
+                        .insert(subgraph_id, pivot_may_pend);
 
                     {
                         // Determine pull and push halves of the `Pivot`.
@@ -2449,7 +2508,7 @@ impl DfirGraph {
 
         // Prologues and buffer declarations persist across ticks (outside the closure).
         // Subgraph blocks run each tick (inside the closure).
-        Ok(quote! {
+        let code = quote! {
             {
                 #prefix
 
@@ -2517,7 +2576,8 @@ impl DfirGraph {
                     #diagnostics_arg,
                 )
             }
-        })
+        };
+        Ok((code, pend_analysis))
     }
 
     /// Color mode (pull vs. push, handoff vs. comp) for nodes. Some nodes can be push *OR* pull;

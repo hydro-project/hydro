@@ -129,6 +129,8 @@ pub const DEST_SINK: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // Polls the sink with the pipeline's context, so it pends whenever the sink does.
+            may_pend: true,
         })
     },
 };

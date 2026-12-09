@@ -64,6 +64,20 @@ pub fn resolve_futures_writer(
             quote_spanned! {op_span=> &mut ::std::task::Context::from_waker(#context.waker()) }
         };
 
+        // The blocking pull polls with the task context, so it is a `poll_fn`. The non-blocking pull
+        // ignores the task context, so it is a `from_fn`, typed `Ctx = ()` and `CanPend = No`.
+        let (rest_pull, closure_cx) = if blocking {
+            (
+                quote_spanned! {op_span=> #root::dfir_pipes::pull::poll_fn },
+                quote_spanned! {op_span=> _cx },
+            )
+        } else {
+            (
+                quote_spanned! {op_span=> #root::dfir_pipes::pull::from_fn },
+                quote_spanned! {op_span=> },
+            )
+        };
+
         let if_pending = if blocking {
             // Wait for all items.
             quote_spanned! {op_span=> #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::pending() }
@@ -80,7 +94,9 @@ pub fn resolve_futures_writer(
                         ::std::iter::Extend::extend(&mut #futures_ident, ::std::iter::once(fut));
                     }).await;
 
-                    // Ensure the queue starts, by polling it exactly once.
+                    // Ensure the queue starts, by polling it exactly once. The `poll_fn` wrapper
+                    // always returns `Ready`, so this eager step only pends through its input (see
+                    // `OperatorWriteOutput::may_pend`).
                     // This unfortunately means we also need to store the result of the first poll in `first_item_opt`.
                     if let ::std::task::Poll::Ready(opt) = ::std::future::poll_fn(
                         |_cx| ::std::task::Poll::Ready(#root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx))
@@ -93,7 +109,7 @@ pub fn resolve_futures_writer(
 
                 #root::dfir_pipes::pull::Pull::chain(
                     #root::dfir_pipes::pull::iter(first_item_opt),
-                    #root::dfir_pipes::pull::poll_fn(|_cx| {
+                    #rest_pull(|#closure_cx| {
                         match #root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx) {
                             ::std::task::Poll::Pending => #if_pending,
                             ::std::task::Poll::Ready(::std::option::Option::Some(item)) => #root::dfir_pipes::pull::PullStep::Ready(item, ()),
@@ -118,5 +134,9 @@ pub fn resolve_futures_writer(
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
+        // Blocking variants poll unresolved futures with the task context, so they pend.
+        // Non-blocking variants poll with `#context`'s waker and never pend, but the push-side
+        // `dfir_pipes::push::ResolveFutures` is typed `CanPend = Yes`.
+        may_pend: blocking || !is_pull,
     })
 }

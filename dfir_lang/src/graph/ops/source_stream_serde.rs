@@ -89,6 +89,9 @@ pub const SOURCE_STREAM_SERDE: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // Polls with `#context`'s waker and treats `Pending` as the end of the tick's items, in a
+            // `pull::from_fn` typed `Ctx = ()`, `CanPend = No`.
+            may_pend: false,
         })
     },
 };

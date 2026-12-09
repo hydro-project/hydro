@@ -212,6 +212,9 @@ pub const JOIN: OperatorConstraints = OperatorConstraints {
                 #lhs_tick_end
                 #rhs_tick_end
             },
+            // Emits from the drained states (`is_new_tick` is `true`), but the pull's type also
+            // covers the streaming mode, so its `CanPend` follows the inputs'.
+            may_pend: wc.any_port_may_pend(),
         })
     },
 };

@@ -57,6 +57,8 @@ pub const FLATTEN_STREAM_BLOCKING: OperatorConstraints = OperatorConstraints {
             write_iterator,
             write_iterator_after: Default::default(),
             write_tick_end: Default::default(),
+            // Polls each inner stream with the pipeline's context, so it pends whenever one does.
+            may_pend: true,
         })
     },
 };

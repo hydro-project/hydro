@@ -44,6 +44,7 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
                    ident,
                    is_pull,
                    inputs,
+                   inputs_may_pend,
                    ..
                },
                diagnostics| {
@@ -138,6 +139,9 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
                 #write_tick_end_pos
                 #write_tick_end_neg
             },
+            // `neg` is drained up front. `pos` is streamed under `'tick`, and drained then replayed
+            // from a `Vec` under `'static`.
+            may_pend: !pos_persist && inputs_may_pend[1],
         })
     },
 };
