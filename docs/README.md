@@ -84,5 +84,4 @@ $ LOAD_PLAYGROUND=1 npm run start
 
 ## Adding Papers
 1. Upload the paper PDF to the `static/papers` folder.
-2. Run the script `./extract-paper-thumbnails` (from this `docs` directory), which requires [ImageMagick to be installed](https://imagemagick.org/script/download.php).
-3. Go to `src/pages/research.js` and add the paper to the array at the top of the file.
+2. Go to `src/pages/research.mdx` and add an entry under the appropriate year heading. Link a locally-hosted PDF with `pathname:///papers/<filename>.pdf`, or link directly to an external URL (e.g. arXiv) in the title.
