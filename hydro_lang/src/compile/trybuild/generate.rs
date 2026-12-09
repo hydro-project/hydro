@@ -391,6 +391,42 @@ fn rustc_target_libdir() -> Option<String> {
 /// (see [`create_trybuild`]).
 const ENCODED_RUSTFLAGS: &str = env!("HYDRO_ENCODED_RUSTFLAGS");
 
+/// The cargo profile to compile generated programs under: the one this crate was compiled under.
+/// `test` and `bench` become `dev` and `release`, since `cargo rustc --profile test` builds a
+/// test harness. A custom profile the generated manifest does not define falls back to `dev`.
+#[cfg(any(feature = "sim", feature = "maelstrom"))]
+fn child_profile(project_dir: &Path) -> &'static str {
+    let custom = match hydro_concurrent_cargo::COMPILED_PROFILE_DIR {
+        "debug" => return "dev",
+        "release" => return "release",
+        custom => custom,
+    };
+    let in_manifest = fs::read_to_string(project_dir.join("Cargo.toml"))
+        .ok()
+        .and_then(|manifest| manifest.parse::<toml::Table>().ok())
+        .is_some_and(|manifest| {
+            manifest
+                .get("profile")
+                .and_then(|profiles| profiles.get(custom))
+                .is_some()
+        });
+    let env_var = format!(
+        "CARGO_PROFILE_{}_INHERITS",
+        custom.to_uppercase().replace('-', "_")
+    );
+    if in_manifest || std::env::var_os(env_var).is_some() {
+        return custom;
+    }
+    static WARNING: std::sync::Once = std::sync::Once::new();
+    WARNING.call_once(|| {
+        eprintln!(
+            "warning: Hydro will compile simulated programs under the `dev` profile instead of `{custom}`, \
+             because `[profile.{custom}]` was not found in the workspace's `Cargo.toml`"
+        );
+    });
+    "dev"
+}
+
 /// The triple the child `cargo` compiles for: `CARGO_BUILD_TARGET` from the environment, else
 /// the host.
 #[cfg(any(feature = "sim", feature = "maelstrom"))]
@@ -443,13 +479,21 @@ fn forward_rustflags(command: &mut std::process::Command) {
     command.args(["--config", &format!("target.{triple}.rustflags={flags}")]);
 }
 
+/// Builds `profile` (see [`child_profile`]), with `panic = "unwind"`: the program links the
+/// toolchain's shared `std`, which unwinds.
+#[cfg(any(feature = "sim", feature = "maelstrom"))]
+fn forward_profile(command: &mut std::process::Command, profile: &str) {
+    command.args(["--profile", profile]);
+    command.args(["--config", &format!("profile.{profile}.panic=\"unwind\"")]);
+}
+
 /// Compiles a generated trybuild example against the prebuilt dylib crate,
 /// using the shared parallel-compilation machinery (per-job target dirs with
 /// symlinked shared artifacts, plus a prebuild of the dylib dependencies).
 ///
 /// Returns the path of a persistent hard link to the built artifact (a `cdylib`
 /// for the simulator, or an executable for Maelstrom) under the shared target
-/// dir's `debug/deps/hydro-coverage` (`<triple>/debug/...` when building for an
+/// dir's `<profile>/deps/hydro-coverage` (`<triple>/<profile>/...` when building for an
 /// explicit compilation target). Cargo repoints the job's uplifted artifact
 /// on every rebuild, so the caller must not load that path directly; the link is
 /// taken while the job's build lock is still held, so it names exactly the build
@@ -473,11 +517,15 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
     let crate_to_compile = path!(trybuild.project_dir / "dylib-examples");
 
     // With an explicit compilation target (`cargo sim` sets one, see `cargo-sim`) cargo keeps
-    // target artifacts under `<triple>/debug/` and host artifacts under `debug/`; the per-job
-    // dirs mirror both layers.
+    // target artifacts under `<triple>/<profile>/` and host artifacts under `<profile>/`; the
+    // per-job dirs mirror both layers.
     let build_target = std::env::var("CARGO_BUILD_TARGET").ok();
-    let dirs = hydro_concurrent_cargo::ArtifactDirs::new("debug", build_target.as_deref());
-    let shared_debug = trybuild.target_dir.join(&dirs.target);
+    let profile = child_profile(&trybuild.project_dir);
+    let dirs = hydro_concurrent_cargo::ArtifactDirs::new(
+        hydro_concurrent_cargo::profile_dir_name(Some(profile)),
+        build_target.as_deref(),
+    );
+    let shared_profile_dir = trybuild.target_dir.join(&dirs.target);
 
     let (final_target_dir, _prebuild_guard, _cargo_lock) = {
         let prebuild_span =
@@ -536,6 +584,7 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
                 lib_cmd.args(["--config", "build.incremental = false"]);
                 lib_cmd.env("STAGELEFT_TRYBUILD_BUILD_STAGED", "1");
                 forward_rustflags(&mut lib_cmd);
+                forward_profile(&mut lib_cmd, profile);
                 let status = lib_cmd.stdin(Stdio::null()).status().unwrap();
                 assert!(status.success(), "dep prebuild failed")
             },
@@ -590,6 +639,7 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
     ]);
     command.args(["--config", "build.incremental = false"]);
     forward_rustflags(&mut command);
+    forward_profile(&mut command, profile);
     if let Some(crate_type) = crate_type {
         command.args(["--crate-type", crate_type]);
     }
@@ -605,7 +655,7 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
     // every job, varying only `TRYBUILD_LIB_NAME` — which affects the unit's *freshness* but
     // not its hash. Cargo folds these extra rustc args into the unit hash, so without a
     // per-job argument every flow shares one `.fingerprint/` entry and one `deps/` output
-    // (both symlinked to the shared `target/debug/` under the legacy layout) and flows
+    // (both symlinked to the shared `target/<profile>/` under the legacy layout) and flows
     // invalidate each other on every switch: a full relink per test, and the previous flow's
     // artifact gets replaced while another test process may still have it loaded. (On Linux
     // and macOS the per-job rpath arguments below happened to do this implicitly.)
@@ -619,7 +669,7 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
         let mut rpaths = hydro_concurrent_cargo::dylib_search_dirs(
             &trybuild.dylib_package_name,
             &final_target_dir.join(&dirs.target),
-            &shared_debug,
+            &shared_profile_dir,
         );
         if let Some(libdir) = rustc_target_libdir() {
             rpaths.push(PathBuf::from(libdir));
@@ -732,16 +782,16 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
 
     // Hard-link the artifact to a name keyed by the generated source's hash (embedded in
     // `bin_name`) and by the toolchain fingerprint, under the shared target dir's
-    // `debug/deps`. This is what the caller loads, and it doubles as the artifact coverage
+    // `<profile>/deps`. This is what the caller loads, and it doubles as the artifact coverage
     // reporters need: the coverage mapping that resolves profile data lives in the artifact
     // itself, and reporters run only after all test processes have exited, scanning
-    // `target/debug` or `target/debug/deps` recursively (both are common
+    // `target/<profile>` or `target/<profile>/deps` recursively (both are common
     // `grcov --binary-path` conventions). The link is made unconditionally because whether
     // the artifact is instrumented cannot be told from this crate's own flags: selective
     // instrumentation may instrument the generated program but not `hydro_lang`.
     // See https://github.com/hydro-project/hydro/issues/3160.
     let out = out.unwrap();
-    let coverage_dir = path!(shared_debug / "deps" / "hydro-coverage");
+    let coverage_dir = path!(shared_profile_dir / "deps" / "hydro-coverage");
     fs::create_dir_all(&coverage_dir).unwrap();
     let artifact_name = out.file_name().unwrap().to_str().unwrap();
     let fingerprint = hydro_concurrent_cargo::toolchain_fingerprint(ENCODED_RUSTFLAGS);
