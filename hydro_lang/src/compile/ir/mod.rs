@@ -6168,6 +6168,7 @@ impl HydroNode {
                     }
 
                     HydroNode::Fold { .. } | HydroNode::FoldKeyed { .. } | HydroNode::Scan { .. } | HydroNode::ScanAsyncBlocking { .. } => {
+                        #[expect(clippy::redundant_else, reason = "todo!() is a placeholder for code that will return")]
                         let operator: syn::Ident = if let HydroNode::Fold { input, .. } = node {
                             if input.metadata().location_id.is_root()
                                 && input.metadata().collection_kind.is_bounded()
@@ -6405,6 +6406,7 @@ impl HydroNode {
                     }
 
                     HydroNode::Reduce { .. } | HydroNode::ReduceKeyed { .. } => {
+                        #[expect(clippy::redundant_else, reason = "todo!() is a placeholder for code that will return")]
                         let operator: syn::Ident = if let HydroNode::Reduce { input, .. } = node {
                             // At the root, the result is an update feed: emit it only on ticks with
                             // new input (consumers hold the latest update), bounded or not.
@@ -6455,6 +6457,7 @@ impl HydroNode {
                                     graph_builders.tick_state_lifetime(&out_location)
                                 };
 
+                                #[expect(clippy::redundant_else, reason = "todo!() is a placeholder for code that will return")]
                                 if matches!(node, HydroNode::Reduce { .. })
                                     && node.metadata().location_id.is_root()
                                     && graph_builders.singleton_intermediates()
