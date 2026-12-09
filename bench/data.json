@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1796742238396,
+  "lastUpdate": 1796837276701,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -329071,6 +329071,214 @@
             "name": "raft_bench",
             "value": 1332000,
             "range": "± 8512.7",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Aanand Kainth",
+            "username": "akainth015",
+            "email": "aakainth@amazon.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "fa7f1c163caf37731037758ce071b0e3450b79d5",
+          "message": "fix(lattices): bind `Key`/`Item` on `Keyed`/`Collection` to build on latest nightly (#3410)\n\n`nightly-2026-12-06` rejects the `Map<K, V, Key = K, Item = V>`,\n`MapMut<…>` and `Set<T, Item = T>` bounds in `lattices` with E0222\n(\"ambiguous associated type\"). `cc_traits` reaches `Keyed`/`Collection`\nthrough both a plain and a higher-ranked supertrait (`for<'a> Get<&'a\nK>`), which that nightly treats as two candidates. Upstream regression:\nrust-lang/rust#167154 (`I-should-compile`, bisected to\nrust-lang/rust#166934).\n\nThis breaks `cargo +nightly doc --no-deps --all-features`, so `Docs\n(rustdoc)`, the required `Build Website` (skipped) and Cloudflare Pages\nfail on every PR and on `main`.\n\n- Move each binding onto `Keyed<Key = K, Item = V>` / `Collection<Item =\nT>` directly, the form `lattices` already uses elsewhere (e.g. `MapSelf:\nKeyed<Key = K, Item = ValSelf>` in `map_union.rs`). The bounds are\nequivalent; the bindings still constrain the impl type parameters.\n- No public API change.\n\n### Checks\n\n| Command | `1.98.1` | `nightly-2026-12-06` |\n|---|---|---|\n| `cargo check -p lattices --all-features --all-targets` | ok | ok (was\n62 errors) |\n| `cargo check -p lattices --lib --no-default-features` (± `alloc`) | ok\n| ok |\n| `cargo test -p lattices --all-features` | ok | lib tests ok;\n`compile_fail` nightly stderr drift, unrelated |\n| `RUSTDOCFLAGS=\"--cfg docsrs -Dwarnings\" cargo +nightly doc --no-deps\n--all-features` | | ok |\n| `cargo check -p dfir_rs --all-targets` | ok | |",
+          "timestamp": "2026-12-08T17:45:42Z",
+          "url": "https://github.com/hydro-project/hydro/commit/fa7f1c163caf37731037758ce071b0e3450b79d5"
+        },
+        "date": 1796837276639,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 151972,
+            "range": "± 14618",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 3008206,
+            "range": "± 181674",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 3113065,
+            "range": "± 39236",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 6137,
+            "range": "± 366",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 4344815,
+            "range": "± 498847",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 490047,
+            "range": "± 5563",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 792489,
+            "range": "± 28767",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 28940625,
+            "range": "± 2268293",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 2822920,
+            "range": "± 168073",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 32437274,
+            "range": "± 2511443",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 2545112,
+            "range": "± 216363",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 3064220,
+            "range": "± 294268",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 27750259,
+            "range": "± 1191128",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 2579,
+            "range": "± 174",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 15520,
+            "range": "± 1580",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 2956,
+            "range": "± 139",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 5241,
+            "range": "± 424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 258566,
+            "range": "± 2190",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 42424,
+            "range": "± 2730",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 28097,
+            "range": "± 293",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 10531,
+            "range": "± 452",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 3700,
+            "range": "± 75",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1160,
+            "range": "± 126",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 55023,
+            "range": "± 4884",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 60584,
+            "range": "± 3661",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 4555,
+            "range": "± 149",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 11814,
+            "range": "± 108",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 13032,
+            "range": "± 584",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 3697,
+            "range": "± 83",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 351680,
+            "range": "± 3403.17",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1398457.6,
+            "range": "± 24089.21",
             "unit": "ops/s"
           }
         ]
