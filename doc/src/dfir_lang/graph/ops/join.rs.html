@@ -212,7 +212,10 @@
 <a href=#212 id=212 data-nosnippet>212</a>                #lhs_tick_end
 <a href=#213 id=213 data-nosnippet>213</a>                #rhs_tick_end
 <a href=#214 id=214 data-nosnippet>214</a>            },
-<a href=#215 id=215 data-nosnippet>215</a>        })
-<a href=#216 id=216 data-nosnippet>216</a>    },
-<a href=#217 id=217 data-nosnippet>217</a>};
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="comment">// Emits from the drained states (`is_new_tick` is `true`), but the pull's type also
+<a href=#216 id=216 data-nosnippet>216</a>            // covers the streaming mode, so its `CanPend` follows the inputs'.
+<a href=#217 id=217 data-nosnippet>217</a>            </span>may_pend: wc.any_port_may_pend(),
+<a href=#218 id=218 data-nosnippet>218</a>        })
+<a href=#219 id=219 data-nosnippet>219</a>    },
+<a href=#220 id=220 data-nosnippet>220</a>};
 </code></pre></div></section></main></body></html>

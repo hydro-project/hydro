@@ -133,7 +133,10 @@
 <a href=#133 id=133 data-nosnippet>133</a>            write_iterator,
 <a href=#134 id=134 data-nosnippet>134</a>            write_iterator_after: Default::default(),
 <a href=#135 id=135 data-nosnippet>135</a>            write_tick_end: Default::default(),
-<a href=#136 id=136 data-nosnippet>136</a>        })
-<a href=#137 id=137 data-nosnippet>137</a>    },
-<a href=#138 id=138 data-nosnippet>138</a>};
+<a href=#136 id=136 data-nosnippet>136</a>            <span class="comment">// In pull position, drains its inputs up front, then emits from its own state. In push
+<a href=#137 id=137 data-nosnippet>137</a>            // position, emits into its outputs when finalized.
+<a href=#138 id=138 data-nosnippet>138</a>            </span>may_pend: !wc.is_pull &amp;&amp; wc.any_port_may_pend(),
+<a href=#139 id=139 data-nosnippet>139</a>        })
+<a href=#140 id=140 data-nosnippet>140</a>    },
+<a href=#141 id=141 data-nosnippet>141</a>};
 </code></pre></div></section></main></body></html>

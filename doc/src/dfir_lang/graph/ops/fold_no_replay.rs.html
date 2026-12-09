@@ -174,7 +174,10 @@
 <a href=#174 id=174 data-nosnippet>174</a>            write_iterator,
 <a href=#175 id=175 data-nosnippet>175</a>            write_iterator_after: Default::default(),
 <a href=#176 id=176 data-nosnippet>176</a>            write_tick_end,
-<a href=#177 id=177 data-nosnippet>177</a>        })
-<a href=#178 id=178 data-nosnippet>178</a>    },
-<a href=#179 id=179 data-nosnippet>179</a>};
+<a href=#177 id=177 data-nosnippet>177</a>            <span class="comment">// In pull position, drains its inputs up front, then emits from its own state. In push
+<a href=#178 id=178 data-nosnippet>178</a>            // position, emits into its outputs when finalized.
+<a href=#179 id=179 data-nosnippet>179</a>            </span>may_pend: !wc.is_pull &amp;&amp; wc.any_port_may_pend(),
+<a href=#180 id=180 data-nosnippet>180</a>        })
+<a href=#181 id=181 data-nosnippet>181</a>    },
+<a href=#182 id=182 data-nosnippet>182</a>};
 </code></pre></div></section></main></body></html>

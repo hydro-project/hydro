@@ -28,7 +28,7 @@
 <a href=#28 id=28 data-nosnippet>28</a>    ports_inn: <span class="prelude-val">None</span>,
 <a href=#29 id=29 data-nosnippet>29</a>    ports_out: <span class="prelude-val">None</span>,
 <a href=#30 id=30 data-nosnippet>30</a>    input_delaytype_fn: |<span class="kw">_</span>| <span class="prelude-val">None</span>,
-<a href=#31 id=31 data-nosnippet>31</a>    write_fn: |<span class="kw-2">&amp;</span>WriteContextArgs {
+<a href=#31 id=31 data-nosnippet>31</a>    write_fn: |wc @ <span class="kw-2">&amp;</span>WriteContextArgs {
 <a href=#32 id=32 data-nosnippet>32</a>                   root,
 <a href=#33 id=33 data-nosnippet>33</a>                   op_span,
 <a href=#34 id=34 data-nosnippet>34</a>                   work_fn_async,
@@ -59,7 +59,10 @@
 <a href=#59 id=59 data-nosnippet>59</a>            write_iterator,
 <a href=#60 id=60 data-nosnippet>60</a>            write_iterator_after: Default::default(),
 <a href=#61 id=61 data-nosnippet>61</a>            write_tick_end: Default::default(),
-<a href=#62 id=62 data-nosnippet>62</a>        })
-<a href=#63 id=63 data-nosnippet>63</a>    },
-<a href=#64 id=64 data-nosnippet>64</a>};
+<a href=#62 id=62 data-nosnippet>62</a>            <span class="comment">// In pull position, drains its inputs up front, then emits from its own state. In push
+<a href=#63 id=63 data-nosnippet>63</a>            // position, emits into its outputs when finalized.
+<a href=#64 id=64 data-nosnippet>64</a>            </span>may_pend: !wc.is_pull &amp;&amp; wc.any_port_may_pend(),
+<a href=#65 id=65 data-nosnippet>65</a>        })
+<a href=#66 id=66 data-nosnippet>66</a>    },
+<a href=#67 id=67 data-nosnippet>67</a>};
 </code></pre></div></section></main></body></html>

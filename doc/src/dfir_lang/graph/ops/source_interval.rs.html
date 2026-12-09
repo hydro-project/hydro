@@ -81,14 +81,16 @@
 <a href=#81 id=81 data-nosnippet>81</a>            write_iterator,
 <a href=#82 id=82 data-nosnippet>82</a>            write_iterator_after,
 <a href=#83 id=83 data-nosnippet>83</a>            write_tick_end,
-<a href=#84 id=84 data-nosnippet>84</a>        } = (<span class="kw">super</span>::source_stream::SOURCE_STREAM.write_fn)(<span class="kw-2">&amp;</span>wc, diagnostics)<span class="question-mark">?</span>;
-<a href=#85 id=85 data-nosnippet>85</a>        write_prologue.extend(write_prologue_stream);
-<a href=#86 id=86 data-nosnippet>86</a>        <span class="prelude-val">Ok</span>(OperatorWriteOutput {
-<a href=#87 id=87 data-nosnippet>87</a>            write_prologue,
-<a href=#88 id=88 data-nosnippet>88</a>            write_iterator,
-<a href=#89 id=89 data-nosnippet>89</a>            write_iterator_after,
-<a href=#90 id=90 data-nosnippet>90</a>            write_tick_end,
-<a href=#91 id=91 data-nosnippet>91</a>        })
-<a href=#92 id=92 data-nosnippet>92</a>    },
-<a href=#93 id=93 data-nosnippet>93</a>};
+<a href=#84 id=84 data-nosnippet>84</a>            may_pend,
+<a href=#85 id=85 data-nosnippet>85</a>        } = (<span class="kw">super</span>::source_stream::SOURCE_STREAM.write_fn)(<span class="kw-2">&amp;</span>wc, diagnostics)<span class="question-mark">?</span>;
+<a href=#86 id=86 data-nosnippet>86</a>        write_prologue.extend(write_prologue_stream);
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="prelude-val">Ok</span>(OperatorWriteOutput {
+<a href=#88 id=88 data-nosnippet>88</a>            write_prologue,
+<a href=#89 id=89 data-nosnippet>89</a>            write_iterator,
+<a href=#90 id=90 data-nosnippet>90</a>            write_iterator_after,
+<a href=#91 id=91 data-nosnippet>91</a>            write_tick_end,
+<a href=#92 id=92 data-nosnippet>92</a>            may_pend,
+<a href=#93 id=93 data-nosnippet>93</a>        })
+<a href=#94 id=94 data-nosnippet>94</a>    },
+<a href=#95 id=95 data-nosnippet>95</a>};
 </code></pre></div></section></main></body></html>

@@ -179,36 +179,38 @@
 <a href=#179 id=179 data-nosnippet>179</a>                #lhs_tick_end
 <a href=#180 id=180 data-nosnippet>180</a>                #rhs_tick_end
 <a href=#181 id=181 data-nosnippet>181</a>            },
-<a href=#182 id=182 data-nosnippet>182</a>        })
-<a href=#183 id=183 data-nosnippet>183</a>    },
-<a href=#184 id=184 data-nosnippet>184</a>};
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a><span class="doccomment">/// Returns `(prologue, tick_end, pre_write_iter, borrow_ident)`.
-<a href=#187 id=187 data-nosnippet>187</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>make_joindata(
-<a href=#188 id=188 data-nosnippet>188</a>    wc: <span class="kw-2">&amp;</span>WriteContextArgs&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#189 id=189 data-nosnippet>189</a>    persistence: Persistence,
-<a href=#190 id=190 data-nosnippet>190</a>    side: <span class="kw-2">&amp;</span>str,
-<a href=#191 id=191 data-nosnippet>191</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(TokenStream, TokenStream, TokenStream, Ident), Diagnostic&gt; {
-<a href=#192 id=192 data-nosnippet>192</a>    <span class="kw">let </span>joindata_ident = wc.make_ident(<span class="macro">format!</span>(<span class="string">"joindata_{}"</span>, side));
-<a href=#193 id=193 data-nosnippet>193</a>    <span class="kw">let </span>borrow_ident = wc.make_ident(<span class="macro">format!</span>(<span class="string">"joindata_{}_borrow"</span>, side));
-<a href=#194 id=194 data-nosnippet>194</a>
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span><span class="kw-2">&amp;</span>WriteContextArgs { root, op_span, .. } = wc;
+<a href=#182 id=182 data-nosnippet>182</a>            <span class="comment">// Drains its inputs up front, then emits from its own state.
+<a href=#183 id=183 data-nosnippet>183</a>            </span>may_pend: <span class="bool-val">false</span>,
+<a href=#184 id=184 data-nosnippet>184</a>        })
+<a href=#185 id=185 data-nosnippet>185</a>    },
+<a href=#186 id=186 data-nosnippet>186</a>};
+<a href=#187 id=187 data-nosnippet>187</a>
+<a href=#188 id=188 data-nosnippet>188</a><span class="doccomment">/// Returns `(prologue, tick_end, pre_write_iter, borrow_ident)`.
+<a href=#189 id=189 data-nosnippet>189</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>make_joindata(
+<a href=#190 id=190 data-nosnippet>190</a>    wc: <span class="kw-2">&amp;</span>WriteContextArgs&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#191 id=191 data-nosnippet>191</a>    persistence: Persistence,
+<a href=#192 id=192 data-nosnippet>192</a>    side: <span class="kw-2">&amp;</span>str,
+<a href=#193 id=193 data-nosnippet>193</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(TokenStream, TokenStream, TokenStream, Ident), Diagnostic&gt; {
+<a href=#194 id=194 data-nosnippet>194</a>    <span class="kw">let </span>joindata_ident = wc.make_ident(<span class="macro">format!</span>(<span class="string">"joindata_{}"</span>, side));
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span>borrow_ident = wc.make_ident(<span class="macro">format!</span>(<span class="string">"joindata_{}_borrow"</span>, side));
 <a href=#196 id=196 data-nosnippet>196</a>
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span>tick_end = <span class="kw">match </span>persistence {
-<a href=#198 id=198 data-nosnippet>198</a>        Persistence::Tick =&gt; <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#199 id=199 data-nosnippet>199</a>            #joindata_ident.clear();
-<a href=#200 id=200 data-nosnippet>200</a>        },
-<a href=#201 id=201 data-nosnippet>201</a>        Persistence::Static =&gt; Default::default(),
-<a href=#202 id=202 data-nosnippet>202</a>    };
-<a href=#203 id=203 data-nosnippet>203</a>    <span class="prelude-val">Ok</span>((
-<a href=#204 id=204 data-nosnippet>204</a>        <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#205 id=205 data-nosnippet>205</a>            <span class="kw">let </span><span class="kw-2">mut </span>#joindata_ident = #root::rustc_hash::FxHashMap::default();
-<a href=#206 id=206 data-nosnippet>206</a>        },
-<a href=#207 id=207 data-nosnippet>207</a>        tick_end,
-<a href=#208 id=208 data-nosnippet>208</a>        <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#209 id=209 data-nosnippet>209</a>            <span class="kw">let </span>#borrow_ident = <span class="kw-2">&amp;mut </span>#joindata_ident;
-<a href=#210 id=210 data-nosnippet>210</a>        },
-<a href=#211 id=211 data-nosnippet>211</a>        borrow_ident,
-<a href=#212 id=212 data-nosnippet>212</a>    ))
-<a href=#213 id=213 data-nosnippet>213</a>}
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span><span class="kw-2">&amp;</span>WriteContextArgs { root, op_span, .. } = wc;
+<a href=#198 id=198 data-nosnippet>198</a>
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">let </span>tick_end = <span class="kw">match </span>persistence {
+<a href=#200 id=200 data-nosnippet>200</a>        Persistence::Tick =&gt; <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#201 id=201 data-nosnippet>201</a>            #joindata_ident.clear();
+<a href=#202 id=202 data-nosnippet>202</a>        },
+<a href=#203 id=203 data-nosnippet>203</a>        Persistence::Static =&gt; Default::default(),
+<a href=#204 id=204 data-nosnippet>204</a>    };
+<a href=#205 id=205 data-nosnippet>205</a>    <span class="prelude-val">Ok</span>((
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="kw">let </span><span class="kw-2">mut </span>#joindata_ident = #root::rustc_hash::FxHashMap::default();
+<a href=#208 id=208 data-nosnippet>208</a>        },
+<a href=#209 id=209 data-nosnippet>209</a>        tick_end,
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">let </span>#borrow_ident = <span class="kw-2">&amp;mut </span>#joindata_ident;
+<a href=#212 id=212 data-nosnippet>212</a>        },
+<a href=#213 id=213 data-nosnippet>213</a>        borrow_ident,
+<a href=#214 id=214 data-nosnippet>214</a>    ))
+<a href=#215 id=215 data-nosnippet>215</a>}
 </code></pre></div></section></main></body></html>

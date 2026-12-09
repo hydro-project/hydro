@@ -33,7 +33,7 @@
 <a href=#33 id=33 data-nosnippet>33</a>    ports_inn: <span class="prelude-val">None</span>,
 <a href=#34 id=34 data-nosnippet>34</a>    ports_out: <span class="prelude-val">None</span>,
 <a href=#35 id=35 data-nosnippet>35</a>    input_delaytype_fn: |<span class="kw">_</span>| <span class="prelude-val">None</span>,
-<a href=#36 id=36 data-nosnippet>36</a>    write_fn: |<span class="kw-2">&amp;</span>WriteContextArgs {
+<a href=#36 id=36 data-nosnippet>36</a>    write_fn: |wc @ <span class="kw-2">&amp;</span>WriteContextArgs {
 <a href=#37 id=37 data-nosnippet>37</a>                   root,
 <a href=#38 id=38 data-nosnippet>38</a>                   op_span,
 <a href=#39 id=39 data-nosnippet>39</a>                   ident,
@@ -61,7 +61,8 @@
 <a href=#61 id=61 data-nosnippet>61</a>            write_iterator,
 <a href=#62 id=62 data-nosnippet>62</a>            write_iterator_after: Default::default(),
 <a href=#63 id=63 data-nosnippet>63</a>            write_tick_end: Default::default(),
-<a href=#64 id=64 data-nosnippet>64</a>        })
-<a href=#65 id=65 data-nosnippet>65</a>    },
-<a href=#66 id=66 data-nosnippet>66</a>};
+<a href=#64 id=64 data-nosnippet>64</a>            may_pend: wc.any_port_may_pend(),
+<a href=#65 id=65 data-nosnippet>65</a>        })
+<a href=#66 id=66 data-nosnippet>66</a>    },
+<a href=#67 id=67 data-nosnippet>67</a>};
 </code></pre></div></section></main></body></html>

@@ -89,7 +89,11 @@
 <a href=#89 id=89 data-nosnippet>89</a>            write_iterator,
 <a href=#90 id=90 data-nosnippet>90</a>            write_iterator_after,
 <a href=#91 id=91 data-nosnippet>91</a>            write_tick_end: Default::default(),
-<a href=#92 id=92 data-nosnippet>92</a>        })
-<a href=#93 id=93 data-nosnippet>93</a>    },
-<a href=#94 id=94 data-nosnippet>94</a>};
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="comment">// `stream_ready` polls with `#context`'s waker and treats `Pending` as the end of the
+<a href=#93 id=93 data-nosnippet>93</a>            // tick's items, so the pull never pends. `source_file` and `source_interval` reuse
+<a href=#94 id=94 data-nosnippet>94</a>            // this codegen.
+<a href=#95 id=95 data-nosnippet>95</a>            </span>may_pend: <span class="bool-val">false</span>,
+<a href=#96 id=96 data-nosnippet>96</a>        })
+<a href=#97 id=97 data-nosnippet>97</a>    },
+<a href=#98 id=98 data-nosnippet>98</a>};
 </code></pre></div></section></main></body></html>
