@@ -2399,7 +2399,7 @@
 <a href=#2399 id=2399 data-nosnippet>2399</a>        <span class="comment">// `SimDeploy` hands over a bare ident, which this builder binds to an in-memory channel and
 <a href=#2400 id=2400 data-nosnippet>2400</a>        // drives itself (via `try_send` in a `for_each` below), so the sink is never `dest_sink`-ed.
 <a href=#2401 id=2401 data-nosnippet>2401</a>        </span><span class="kw">let </span>NetworkSink::Sink(sink) = sink <span class="kw">else </span>{
-<a href=#2402 id=2402 data-nosnippet>2402</a>            <span class="macro">unreachable!</span>(<span class="string">"SimDeploy does not override `Deploy::network_sink`"</span>);
+<a href=#2402 id=2402 data-nosnippet>2402</a>            <span class="macro">unreachable!</span>(<span class="string">"`SimDeploy::*_sink_source` always returns `NetworkSink::Sink`"</span>);
 <a href=#2403 id=2403 data-nosnippet>2403</a>        };
 <a href=#2404 id=2404 data-nosnippet>2404</a>        <span class="kw">match </span>networking_info {
 <a href=#2405 id=2405 data-nosnippet>2405</a>            NetworkingInfo::Tcp { fault } =&gt; <span class="kw">match </span>fault {
