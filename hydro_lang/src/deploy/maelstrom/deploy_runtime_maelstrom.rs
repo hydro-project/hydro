@@ -17,6 +17,7 @@ use futures::{Stream, StreamExt};
 use serde::{Deserialize, Serialize};
 use stageleft::{QuotedWithContext, RuntimeData, q};
 
+use crate::compile::ir::NetworkSink;
 use crate::forward_handle::ForwardHandle;
 use crate::live_collections::boundedness::Unbounded;
 use crate::live_collections::keyed_stream::KeyedStream;
@@ -252,7 +253,7 @@ pub(super) fn cluster_membership_stream<'a>(
 
 /// Create sink and source for m2m (cluster member to cluster member) communication.
 /// Messages are routed through Maelstrom's network via stdin/stdout.
-pub(super) fn deploy_maelstrom_m2m(meta: RuntimeData<&MaelstromMeta>) -> (syn::Expr, syn::Expr) {
+pub(super) fn deploy_maelstrom_m2m(meta: RuntimeData<&MaelstromMeta>) -> (NetworkSink, syn::Expr) {
     // Sink: serialize and write to stdout with Maelstrom message envelope.
     // Messages are dropped until the node has been activated by an incoming
     // client or peer message; see `MaelstromMeta::peers_ready`.
@@ -324,7 +325,7 @@ pub(super) fn deploy_maelstrom_m2m(meta: RuntimeData<&MaelstromMeta>) -> (syn::E
     })
     .splice_untyped_ctx(&());
 
-    (sink_expr, source_expr)
+    (NetworkSink::Sink(Box::new(sink_expr)), source_expr)
 }
 
 /// Creates a stream of client messages from Maelstrom stdin.

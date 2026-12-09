@@ -403,18 +403,10 @@ pub struct DebugInstantiateFinalized {
 /// The sending end of a network channel, as returned by a [`Deploy`] backend's `*_sink_source`
 /// methods (see [`Deploy::o2o_sink_source`]), and how the generated DFIR drives it.
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    feature = "build",
-    expect(
-        clippy::large_enum_variant,
-        reason = "build-time IR; held in the boxed `DebugInstantiateFinalized`. `syn::Expr` is \
-                  only large with `syn/full`, which `build` pulls in via `dfir_lang`."
-    )
-)]
 pub enum NetworkSink {
     /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
     /// backpressure (return `Pending`).
-    Sink(syn::Expr),
+    Sink(Box<syn::Expr>),
     /// A plain `FnMut(Item)` callback: invoked synchronously via `for_each`. Unlike a sink, a
     /// callback can never pend, so the generated dataflow stays free of async machinery.
     ///
@@ -423,14 +415,6 @@ pub enum NetworkSink {
     /// operator is evaluated on every tick and taking the callback by value would consume it on
     /// the first.
     Callback(syn::Ident),
-}
-
-impl NetworkSink {
-    /// Tags the sending end of a `(sink, source)` expression pair as a [`NetworkSink::Sink`], for
-    /// backends whose sending ends are all [`futures::Sink`]s.
-    pub fn sink_source((sink, source): (syn::Expr, syn::Expr)) -> (Self, syn::Expr) {
-        (Self::Sink(sink), source)
-    }
 }
 
 impl From<DebugInstantiateFinalized> for DebugInstantiate {
@@ -1757,7 +1741,7 @@ impl HydroRoot {
                     #[cfg(feature = "tokio")]
                     {
                         *instantiate_fn = DebugInstantiateFinalized {
-                            sink: NetworkSink::Sink(sink_expr),
+                            sink: NetworkSink::Sink(Box::new(sink_expr)),
                             source: source_expr,
                             connect_fn: Some(connect_fn),
                         }
@@ -1919,7 +1903,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: NetworkSink::Sink(sink_expr),
+                        sink: NetworkSink::Sink(Box::new(sink_expr)),
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -2251,7 +2235,7 @@ impl HydroRoot {
                                         "`SendExternal` is always finalized as `NetworkSink::Sink`"
                                     );
                                 };
-                                sink.clone()
+                                (**sink).clone()
                             }
                         };
 

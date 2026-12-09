@@ -2399,7 +2399,7 @@ impl DfirBuilder for SimBuilder {
         // `SimDeploy` hands over a bare ident, which this builder binds to an in-memory channel and
         // drives itself (via `try_send` in a `for_each` below), so the sink is never `dest_sink`-ed.
         let NetworkSink::Sink(sink) = sink else {
-            unreachable!("SimDeploy does not override `Deploy::network_sink`");
+            unreachable!("`SimDeploy::*_sink_source` always return `NetworkSink::Sink`");
         };
         match networking_info {
             NetworkingInfo::Tcp { fault } => match fault {

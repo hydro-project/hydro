@@ -143,9 +143,7 @@ impl<'a> Deploy<'a> for MaelstromDeploy {
                 unreachable!("`EMBEDDED` channels are only supported by the embedded backend")
             }
         }
-        NetworkSink::sink_source(deploy_maelstrom_m2m(RuntimeData::new(
-            "__hydro_lang_maelstrom_meta",
-        )))
+        deploy_maelstrom_m2m(RuntimeData::new("__hydro_lang_maelstrom_meta"))
     }
 
     fn m2m_connect(

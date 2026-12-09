@@ -28,6 +28,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_util::codec::{FramedRead, FramedWrite, LengthDelimitedCodec};
 use tracing::{debug, instrument, warn};
 
+use crate::compile::ir::NetworkSink;
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, MemberId, MembershipEvent};
 
@@ -266,23 +267,25 @@ pub async fn connect_channel(target: &str) -> Result<TcpStream, std::io::Error> 
     Ok(stream)
 }
 
-pub fn deploy_containerized_o2o(target: &str, channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_o2o(target: &str, channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
-        q!(LazySink::<_, _, _, bytes::Bytes>::new(move || Box::pin(
-            async move {
-                let channel_name = channel_name;
-                let target = format!("{}:{}", target, self::CHANNEL_MUX_PORT);
-                debug!(name: "connecting", %target, %channel_name);
+        NetworkSink::Sink(Box::new(
+            q!(LazySink::<_, _, _, bytes::Bytes>::new(move || Box::pin(
+                async move {
+                    let channel_name = channel_name;
+                    let target = format!("{}:{}", target, self::CHANNEL_MUX_PORT);
+                    debug!(name: "connecting", %target, %channel_name);
 
-                let stream = self::connect_channel(&target).await?;
-                let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
+                    let stream = self::connect_channel(&target).await?;
+                    let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
 
-                self::send_handshake(&mut sink, channel_name, None).await?;
+                    self::send_handshake(&mut sink, channel_name, None).await?;
 
-                Result::<_, std::io::Error>::Ok(sink)
-            }
-        )))
-        .splice_untyped_ctx(&()),
+                    Result::<_, std::io::Error>::Ok(sink)
+                }
+            )))
+            .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -300,29 +303,31 @@ pub fn deploy_containerized_o2o(target: &str, channel_name: &str) -> (syn::Expr,
     )
 }
 
-pub fn deploy_containerized_o2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_o2m(channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
-        q!(sinktools::demux_map_lazy::<_, _, _, _>(
-            move |key: &String| {
-                let key = key.clone();
-                let channel_name = channel_name.to_owned();
+        NetworkSink::Sink(Box::new(
+            q!(sinktools::demux_map_lazy::<_, _, _, _>(
+                move |key: &String| {
+                    let key = key.clone();
+                    let channel_name = channel_name.to_owned();
 
-                LazySink::<_, _, _, bytes::Bytes>::new(move || {
-                    Box::pin(async move {
-                        let target = format!("{}:{}", key.as_str(), self::CHANNEL_MUX_PORT);
-                        debug!(name: "connecting", %target, channel_name = %channel_name);
+                    LazySink::<_, _, _, bytes::Bytes>::new(move || {
+                        Box::pin(async move {
+                            let target = format!("{}:{}", key.as_str(), self::CHANNEL_MUX_PORT);
+                            debug!(name: "connecting", %target, channel_name = %channel_name);
 
-                        let stream = self::connect_channel(&target).await?;
-                        let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
+                            let stream = self::connect_channel(&target).await?;
+                            let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
 
-                        self::send_handshake(&mut sink, &channel_name, None).await?;
+                            self::send_handshake(&mut sink, &channel_name, None).await?;
 
-                        Result::<_, std::io::Error>::Ok(sink)
+                            Result::<_, std::io::Error>::Ok(sink)
+                        })
                     })
-                })
-            }
-        ))
-        .splice_untyped_ctx(&()),
+                }
+            ))
+            .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -340,24 +345,26 @@ pub fn deploy_containerized_o2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
     )
 }
 
-pub fn deploy_containerized_m2o(target_host: &str, channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_m2o(target_host: &str, channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
-        q!(LazySink::<_, _, _, bytes::Bytes>::new(move || {
-            Box::pin(async move {
-                let channel_name = channel_name;
-                let target = format!("{}:{}", target_host, self::CHANNEL_MUX_PORT);
-                debug!(name: "connecting", %target, %channel_name);
+        NetworkSink::Sink(Box::new(
+            q!(LazySink::<_, _, _, bytes::Bytes>::new(move || {
+                Box::pin(async move {
+                    let channel_name = channel_name;
+                    let target = format!("{}:{}", target_host, self::CHANNEL_MUX_PORT);
+                    debug!(name: "connecting", %target, %channel_name);
 
-                let stream = self::connect_channel(&target).await?;
-                let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
+                    let stream = self::connect_channel(&target).await?;
+                    let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
 
-                let container_name = std::env::var("CONTAINER_NAME").unwrap();
-                self::send_handshake(&mut sink, channel_name, Some(&container_name)).await?;
+                    let container_name = std::env::var("CONTAINER_NAME").unwrap();
+                    self::send_handshake(&mut sink, channel_name, Some(&container_name)).await?;
 
-                Result::<_, std::io::Error>::Ok(sink)
-            })
-        }))
-        .splice_untyped_ctx(&()),
+                    Result::<_, std::io::Error>::Ok(sink)
+                })
+            }))
+            .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -381,31 +388,33 @@ pub fn deploy_containerized_m2o(target_host: &str, channel_name: &str) -> (syn::
     )
 }
 
-pub fn deploy_containerized_m2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_m2m(channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
-        q!(sinktools::demux_map_lazy::<_, _, _, _>(
-            move |key: &String| {
-                let key = key.clone();
-                let channel_name = channel_name.to_owned();
+        NetworkSink::Sink(Box::new(
+            q!(sinktools::demux_map_lazy::<_, _, _, _>(
+                move |key: &String| {
+                    let key = key.clone();
+                    let channel_name = channel_name.to_owned();
 
-                LazySink::<_, _, _, bytes::Bytes>::new(move || {
-                    Box::pin(async move {
-                        let target = format!("{}:{}", key.as_str(), self::CHANNEL_MUX_PORT);
-                        debug!(name: "connecting", %target, channel_name = %channel_name);
+                    LazySink::<_, _, _, bytes::Bytes>::new(move || {
+                        Box::pin(async move {
+                            let target = format!("{}:{}", key.as_str(), self::CHANNEL_MUX_PORT);
+                            debug!(name: "connecting", %target, channel_name = %channel_name);
 
-                        let stream = self::connect_channel(&target).await?;
-                        let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
+                            let stream = self::connect_channel(&target).await?;
+                            let mut sink = FramedWrite::new(stream, LengthDelimitedCodec::new());
 
-                        let container_name = std::env::var("CONTAINER_NAME").unwrap();
-                        self::send_handshake(&mut sink, &channel_name, Some(&container_name))
-                            .await?;
+                            let container_name = std::env::var("CONTAINER_NAME").unwrap();
+                            self::send_handshake(&mut sink, &channel_name, Some(&container_name))
+                                .await?;
 
-                        Result::<_, std::io::Error>::Ok(sink)
+                            Result::<_, std::io::Error>::Ok(sink)
+                        })
                     })
-                })
-            }
-        ))
-        .splice_untyped_ctx(&()),
+                }
+            ))
+            .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();

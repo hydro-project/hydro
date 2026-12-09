@@ -74,11 +74,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let p1_port = p1_port.as_str();
         let p2_port = p2_port.as_str();
-        NetworkSink::sink_source(deploy_o2o(
+        deploy_o2o(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             p1_port,
             p2_port,
-        ))
+        )
     }
 
     fn o2o_connect(
@@ -123,11 +123,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let p1_port = p1_port.as_str();
         let c2_port = c2_port.as_str();
-        NetworkSink::sink_source(deploy_o2m(
+        deploy_o2m(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             p1_port,
             c2_port,
-        ))
+        )
     }
 
     fn o2m_connect(
@@ -184,11 +184,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let c1_port = c1_port.as_str();
         let p2_port = p2_port.as_str();
-        NetworkSink::sink_source(deploy_m2o(
+        deploy_m2o(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             c1_port,
             p2_port,
-        ))
+        )
     }
 
     fn m2o_connect(
@@ -237,11 +237,11 @@ impl<'a> Deploy<'a> for HydroDeploy {
         }
         let c1_port = c1_port.as_str();
         let c2_port = c2_port.as_str();
-        NetworkSink::sink_source(deploy_m2m(
+        deploy_m2m(
             RuntimeData::new("__hydro_lang_trybuild_cli"),
             c1_port,
             c2_port,
-        ))
+        )
     }
 
     fn m2m_connect(
