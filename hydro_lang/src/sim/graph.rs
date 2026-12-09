@@ -15,6 +15,7 @@ use trybuild_internals_api::{cargo, dependencies, path};
 
 use crate::compile::builder::ExternalPortId;
 use crate::compile::deploy_provider::{Deploy, DynSourceSink, Node, RegisterPort};
+use crate::compile::ir::NetworkSink;
 #[cfg(any(feature = "deploy", feature = "maelstrom"))]
 use crate::compile::trybuild::generate::LinkingMode;
 use crate::compile::trybuild::generate::{
@@ -190,7 +191,7 @@ impl<'a> Deploy<'a> for SimDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         let ident_sink =
             syn::Ident::new(&format!("__hydro_o2o_sink_{}", p1_port), Span::call_site());
         let ident_source = syn::Ident::new(
@@ -198,7 +199,7 @@ impl<'a> Deploy<'a> for SimDeploy {
             Span::call_site(),
         );
         (
-            syn::parse_quote!(#ident_sink),
+            NetworkSink::Sink(syn::parse_quote!(#ident_sink)),
             syn::parse_quote!(#ident_source),
         )
     }
@@ -221,7 +222,7 @@ impl<'a> Deploy<'a> for SimDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         let ident_sink =
             syn::Ident::new(&format!("__hydro_o2m_sink_{}", p1_port), Span::call_site());
         let ident_source = syn::Ident::new(
@@ -229,7 +230,7 @@ impl<'a> Deploy<'a> for SimDeploy {
             Span::call_site(),
         );
         (
-            syn::parse_quote!(#ident_sink),
+            NetworkSink::Sink(syn::parse_quote!(#ident_sink)),
             syn::parse_quote!(#ident_source),
         )
     }
@@ -252,7 +253,7 @@ impl<'a> Deploy<'a> for SimDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         let ident_sink =
             syn::Ident::new(&format!("__hydro_m2o_sink_{}", c1_port), Span::call_site());
         let ident_source = syn::Ident::new(
@@ -261,7 +262,7 @@ impl<'a> Deploy<'a> for SimDeploy {
         );
 
         (
-            syn::parse_quote!(#ident_sink),
+            NetworkSink::Sink(syn::parse_quote!(#ident_sink)),
             syn::parse_quote!(#ident_source),
         )
     }
@@ -284,7 +285,7 @@ impl<'a> Deploy<'a> for SimDeploy {
         _name: Option<&str>,
         _networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         let ident_sink =
             syn::Ident::new(&format!("__hydro_m2m_sink_{}", c1_port), Span::call_site());
         let ident_source = syn::Ident::new(
@@ -292,7 +293,7 @@ impl<'a> Deploy<'a> for SimDeploy {
             Span::call_site(),
         );
         (
-            syn::parse_quote!(#ident_sink),
+            NetworkSink::Sink(syn::parse_quote!(#ident_sink)),
             syn::parse_quote!(#ident_source),
         )
     }

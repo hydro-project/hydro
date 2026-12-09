@@ -20,14 +20,16 @@ pub use super::deploy_runtime_containerized::{
     ChannelMux, ChannelProtocolVersion, SocketIdent, cluster_ids, connect_channel,
     get_or_init_channel_mux, send_handshake,
 };
+use crate::compile::ir::NetworkSink;
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, MembershipEvent};
 
 pub fn deploy_containerized_o2o(
     target_task_family: &str,
     channel_name: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
+        NetworkSink::Sink(Box::new(
         q!(LazySink::<_, _, _, bytes::Bytes>::new(move || Box::pin(
             async move {
                 let channel_name = channel_name;
@@ -46,6 +48,7 @@ pub fn deploy_containerized_o2o(
             }
         )))
         .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -63,8 +66,9 @@ pub fn deploy_containerized_o2o(
     )
 }
 
-pub fn deploy_containerized_o2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_o2m(channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
+        NetworkSink::Sink(Box::new(
         q!(sinktools::demux_map_lazy::<_, _, _, _>(
             move |key: &String| {
                 let key = key.clone();
@@ -88,6 +92,7 @@ pub fn deploy_containerized_o2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
             }
         ))
         .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -108,8 +113,9 @@ pub fn deploy_containerized_o2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
 pub fn deploy_containerized_m2o(
     target_task_family: &str,
     channel_name: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
+        NetworkSink::Sink(Box::new(
         q!(LazySink::<_, _, _, bytes::Bytes>::new(move || {
             Box::pin(async move {
                 let channel_name = channel_name;
@@ -129,6 +135,7 @@ pub fn deploy_containerized_m2o(
             })
         }))
         .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();
@@ -158,8 +165,9 @@ pub fn deploy_containerized_m2o(
     )
 }
 
-pub fn deploy_containerized_m2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
+pub fn deploy_containerized_m2m(channel_name: &str) -> (NetworkSink, syn::Expr) {
     (
+        NetworkSink::Sink(Box::new(
         q!(sinktools::demux_map_lazy::<_, _, _, _>(
             move |key: &String| {
                 let key = key.clone();
@@ -184,6 +192,7 @@ pub fn deploy_containerized_m2m(channel_name: &str) -> (syn::Expr, syn::Expr) {
             }
         ))
         .splice_untyped_ctx(&()),
+        )),
         q!(LazySource::new(move || Box::pin(async move {
             let channel_name = channel_name;
             let mux = self::get_or_init_channel_mux();

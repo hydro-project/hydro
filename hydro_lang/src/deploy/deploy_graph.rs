@@ -30,6 +30,7 @@ use crate::compile::builder::ExternalPortId;
 use crate::compile::deploy_provider::{
     ClusterSpec, Deploy, ExternalSpec, IntoProcessSpec, Node, ProcessSpec, RegisterPort,
 };
+use crate::compile::ir::NetworkSink;
 use crate::compile::trybuild::generate::{
     HYDRO_RUNTIME_FEATURES, LinkingMode, TrybuildConfig, create_graph_trybuild,
 };
@@ -64,7 +65,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -113,7 +114,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -174,7 +175,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -227,7 +228,7 @@ impl<'a> Deploy<'a> for HydroDeploy {
         _name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,

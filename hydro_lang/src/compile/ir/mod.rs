@@ -400,18 +400,13 @@ pub struct DebugInstantiateFinalized {
     connect_fn: Option<Box<dyn FnOnce()>>,
 }
 
-/// The sending end of a network channel, as handed to the generated DFIR by a
-/// [`Deploy`] backend, and how the generated code drives
-/// it. See [`Deploy::network_sink`].
+/// The sending end of a network channel, as returned by a [`Deploy`] backend's `*_sink_source`
+/// methods (see [`Deploy::o2o_sink_source`]), and how the generated DFIR drives it.
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "build-time IR; held in the boxed `DebugInstantiateFinalized`"
-)]
 pub enum NetworkSink {
     /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
     /// backpressure (return `Pending`).
-    Sink(syn::Expr),
+    Sink(Box<syn::Expr>),
     /// A plain `FnMut(Item)` callback: invoked synchronously via `for_each`. Unlike a sink, a
     /// callback can never pend, so the generated dataflow stays free of async machinery.
     ///
@@ -1746,7 +1741,7 @@ impl HydroRoot {
                     #[cfg(feature = "tokio")]
                     {
                         *instantiate_fn = DebugInstantiateFinalized {
-                            sink: NetworkSink::Sink(sink_expr),
+                            sink: NetworkSink::Sink(Box::new(sink_expr)),
                             source: source_expr,
                             connect_fn: Some(connect_fn),
                         }
@@ -1804,7 +1799,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: D::network_sink(sink_expr),
+                        sink: sink_expr,
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -1908,7 +1903,7 @@ impl HydroRoot {
                     };
 
                     *instantiate_fn = DebugInstantiateFinalized {
-                        sink: NetworkSink::Sink(sink_expr),
+                        sink: NetworkSink::Sink(Box::new(sink_expr)),
                         source: source_expr,
                         connect_fn: Some(connect_fn),
                     }
@@ -2240,7 +2235,7 @@ impl HydroRoot {
                                         "`SendExternal` is always finalized as `NetworkSink::Sink`"
                                     );
                                 };
-                                sink.clone()
+                                (**sink).clone()
                             }
                         };
 
@@ -7421,7 +7416,7 @@ fn instantiate_network<'a, D>(
     name: Option<&str>,
     networking_info: &crate::networking::NetworkingInfo,
     external_types: Option<(&syn::Type, &syn::Type)>,
-) -> (syn::Expr, syn::Expr, Box<dyn FnOnce()>)
+) -> (NetworkSink, syn::Expr, Box<dyn FnOnce()>)
 where
     D: Deploy<'a>,
 {

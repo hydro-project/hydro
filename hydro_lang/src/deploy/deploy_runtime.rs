@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use slotmap::SparseSecondaryMap;
 use stageleft::{QuotedWithContext, RuntimeData, q};
 
+use crate::compile::ir::NetworkSink;
 use crate::location::cluster::ClusterIds;
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, MemberId, MembershipEvent};
@@ -72,9 +73,11 @@ pub(super) fn deploy_o2o(
     env: RuntimeData<&DeployPorts<HydroMeta>>,
     p1_port: &str,
     p2_port: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
-        { q!(env.port(p1_port).connect::<ConnectedDirect>().into_sink()).splice_untyped_ctx(&()) },
+        NetworkSink::Sink(Box::new(
+            q!(env.port(p1_port).connect::<ConnectedDirect>().into_sink()).splice_untyped_ctx(&()),
+        )),
         {
             q!(env.port(p2_port).connect::<ConnectedDirect>().into_source()).splice_untyped_ctx(&())
         },
@@ -85,15 +88,15 @@ pub(super) fn deploy_o2m(
     env: RuntimeData<&DeployPorts<HydroMeta>>,
     p1_port: &str,
     c2_port: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
-        {
+        NetworkSink::Sink(Box::new(
             q!(env
                 .port(p1_port)
                 .connect::<ConnectedDemux<ConnectedDirect>>()
                 .into_sink())
-            .splice_untyped_ctx(&())
-        },
+            .splice_untyped_ctx(&()),
+        )),
         {
             q!(env.port(c2_port).connect::<ConnectedDirect>().into_source()).splice_untyped_ctx(&())
         },
@@ -104,9 +107,11 @@ pub(super) fn deploy_m2o(
     env: RuntimeData<&DeployPorts<HydroMeta>>,
     c1_port: &str,
     p2_port: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
-        { q!(env.port(c1_port).connect::<ConnectedDirect>().into_sink()).splice_untyped_ctx(&()) },
+        NetworkSink::Sink(Box::new(
+            q!(env.port(c1_port).connect::<ConnectedDirect>().into_sink()).splice_untyped_ctx(&()),
+        )),
         {
             q!(env
                 .port(p2_port)
@@ -121,15 +126,15 @@ pub(super) fn deploy_m2m(
     env: RuntimeData<&DeployPorts<HydroMeta>>,
     c1_port: &str,
     c2_port: &str,
-) -> (syn::Expr, syn::Expr) {
+) -> (NetworkSink, syn::Expr) {
     (
-        {
+        NetworkSink::Sink(Box::new(
             q!(env
                 .port(c1_port)
                 .connect::<ConnectedDemux<ConnectedDirect>>()
                 .into_sink())
-            .splice_untyped_ctx(&())
-        },
+            .splice_untyped_ctx(&()),
+        )),
         {
             q!(env
                 .port(c2_port)

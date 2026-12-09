@@ -36,6 +36,7 @@ use crate::compile::deploy::DeployResult;
 use crate::compile::deploy_provider::{
     ClusterSpec, Deploy, ExternalSpec, Node, ProcessSpec, RegisterPort,
 };
+use crate::compile::ir::NetworkSink;
 use crate::compile::trybuild::generate::{LinkingMode, create_graph_trybuild};
 use crate::location::dynamic::LocationId;
 use crate::location::{LocationKey, NetworkHint};
@@ -1017,7 +1018,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1055,7 +1056,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1092,7 +1093,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,
@@ -1130,7 +1131,7 @@ impl<'a> Deploy<'a> for DockerDeploy {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         _external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr) {
+    ) -> (NetworkSink, syn::Expr) {
         match networking_info {
             crate::networking::NetworkingInfo::Tcp {
                 fault: crate::networking::TcpFault::FailStop,

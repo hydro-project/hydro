@@ -35,6 +35,11 @@ pub trait Deploy<'a> {
     /// When `external_types` is [`Some`], the channel leaves serialization to code outside
     /// of Hydro and the provided type is the raw element type that flows across the channel
     /// unserialized.
+    ///
+    /// The returned [`NetworkSink`] says how the generated DFIR drives the sending end: a
+    /// [`NetworkSink::Sink`] is a [`futures::Sink`] driven asynchronously via `dest_sink`, while a
+    /// [`NetworkSink::Callback`] is a plain `FnMut(Item)` binding called synchronously via
+    /// `for_each`.
     #[expect(clippy::too_many_arguments, reason = "networking codegen")]
     fn o2o_sink_source(
         env: &mut Self::InstantiateEnv,
@@ -45,18 +50,7 @@ pub trait Deploy<'a> {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr);
-
-    /// Classifies the sending end returned by the `*_sink_source` methods: how the generated DFIR
-    /// drives it. See [`NetworkSink`].
-    ///
-    /// Defaults to [`NetworkSink::Sink`], a [`futures::Sink`] driven asynchronously via
-    /// `dest_sink`. Backends whose sending ends are plain `FnMut(Item)` callbacks (which can never
-    /// pend) override this to return [`NetworkSink::Callback`], so that the sending side is a
-    /// synchronous `for_each` instead.
-    fn network_sink(sink: syn::Expr) -> NetworkSink {
-        NetworkSink::Sink(sink)
-    }
+    ) -> (NetworkSink, syn::Expr);
 
     /// Performs any runtime wiring needed after code generation for a
     /// [`Self::Process`]-to-[`Self::Process`] channel.
@@ -90,7 +84,7 @@ pub trait Deploy<'a> {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr);
+    ) -> (NetworkSink, syn::Expr);
 
     /// Performs any runtime wiring needed after code generation for a
     /// [`Self::Process`]-to-[`Self::Cluster`] channel.
@@ -124,7 +118,7 @@ pub trait Deploy<'a> {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr);
+    ) -> (NetworkSink, syn::Expr);
 
     /// Performs any runtime wiring needed after code generation for a
     /// [`Self::Cluster`]-to-[`Self::Process`] channel.
@@ -158,7 +152,7 @@ pub trait Deploy<'a> {
         name: Option<&str>,
         networking_info: &crate::networking::NetworkingInfo,
         external_types: Option<(&syn::Type, &syn::Type)>,
-    ) -> (syn::Expr, syn::Expr);
+    ) -> (NetworkSink, syn::Expr);
 
     /// Performs any runtime wiring needed after code generation for a
     /// [`Self::Cluster`]-to-[`Self::Cluster`] channel.
