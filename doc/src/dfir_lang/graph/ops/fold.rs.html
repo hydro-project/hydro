@@ -142,7 +142,7 @@
 <a href=#142 id=142 data-nosnippet>142</a>                        ).<span class="kw">await</span>;
 <a href=#143 id=143 data-nosnippet>143</a>                        #root::dfir_pipes::pull::Pull::map(
 <a href=#144 id=144 data-nosnippet>144</a>                            __accumulated,
-<a href=#145 id=145 data-nosnippet>145</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| ::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>__val),
+<a href=#145 id=145 data-nosnippet>145</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| #root::util::clone_generic(<span class="kw-2">&amp;*</span>__val),
 <a href=#146 id=146 data-nosnippet>146</a>                        )
 <a href=#147 id=147 data-nosnippet>147</a>                    };
 <a href=#148 id=148 data-nosnippet>148</a>                },
@@ -212,7 +212,7 @@
 <a href=#212 id=212 data-nosnippet>212</a>                        <span class="kw-2">&amp;mut </span>#singleton_output_ident,
 <a href=#213 id=213 data-nosnippet>213</a>                        #func,
 <a href=#214 id=214 data-nosnippet>214</a>                        #root::dfir_pipes::push::map(
-<a href=#215 id=215 data-nosnippet>215</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| ::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>__val),
+<a href=#215 id=215 data-nosnippet>215</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| #root::util::clone_generic(<span class="kw-2">&amp;*</span>__val),
 <a href=#216 id=216 data-nosnippet>216</a>                            #output,
 <a href=#217 id=217 data-nosnippet>217</a>                        ),
 <a href=#218 id=218 data-nosnippet>218</a>                    )

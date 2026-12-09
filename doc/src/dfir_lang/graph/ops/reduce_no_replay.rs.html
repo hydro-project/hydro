@@ -100,7 +100,7 @@
 <a href=#100 id=100 data-nosnippet>100</a>                <span class="kw">let </span>#ident = <span class="kw">if </span>__was_updated || #context.current_tick().<span class="number">0 </span>== <span class="number">0 </span>{
 <a href=#101 id=101 data-nosnippet>101</a>                    #work_fn(
 <a href=#102 id=102 data-nosnippet>102</a>                        || #root::dfir_pipes::pull::iter(
-<a href=#103 id=103 data-nosnippet>103</a>                            ::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>#accumulator_ident)
+<a href=#103 id=103 data-nosnippet>103</a>                            #root::util::clone_generic(<span class="kw-2">&amp;*</span>#accumulator_ident)
 <a href=#104 id=104 data-nosnippet>104</a>                        )
 <a href=#105 id=105 data-nosnippet>105</a>                    )
 <a href=#106 id=106 data-nosnippet>106</a>                } <span class="kw">else </span>{
@@ -137,7 +137,7 @@
 <a href=#137 id=137 data-nosnippet>137</a>                            <span class="kw">move </span>|<span class="kw">_</span>| __was_updated.get() || __context.current_tick().<span class="number">0 </span>== <span class="number">0
 <a href=#138 id=138 data-nosnippet>138</a>                        </span>},
 <a href=#139 id=139 data-nosnippet>139</a>                        #root::dfir_pipes::push::map(
-<a href=#140 id=140 data-nosnippet>140</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| ::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>__val),
+<a href=#140 id=140 data-nosnippet>140</a>                            |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| #root::util::clone_generic(<span class="kw-2">&amp;*</span>__val),
 <a href=#141 id=141 data-nosnippet>141</a>                            #output,
 <a href=#142 id=142 data-nosnippet>142</a>                        ),
 <a href=#143 id=143 data-nosnippet>143</a>                    ),

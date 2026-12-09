@@ -108,7 +108,7 @@
 <a href=#108 id=108 data-nosnippet>108</a>                <span class="kw">let </span>#ident = <span class="kw">if </span>__was_updated || #context.current_tick().<span class="number">0 </span>== <span class="number">0 </span>{
 <a href=#109 id=109 data-nosnippet>109</a>                    #work_fn(
 <a href=#110 id=110 data-nosnippet>110</a>                        || #root::dfir_pipes::pull::iter(
-<a href=#111 id=111 data-nosnippet>111</a>                            ::std::option::Option::Some(::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>#accumulator_ident))
+<a href=#111 id=111 data-nosnippet>111</a>                            ::std::option::Option::Some(#root::util::clone_generic(<span class="kw-2">&amp;*</span>#accumulator_ident))
 <a href=#112 id=112 data-nosnippet>112</a>                        )
 <a href=#113 id=113 data-nosnippet>113</a>                    )
 <a href=#114 id=114 data-nosnippet>114</a>                } <span class="kw">else </span>{
@@ -160,7 +160,7 @@
 <a href=#160 id=160 data-nosnippet>160</a>                                <span class="kw">move </span>|<span class="kw">_</span>| __was_updated.get() || __context.current_tick().<span class="number">0 </span>== <span class="number">0
 <a href=#161 id=161 data-nosnippet>161</a>                            </span>},
 <a href=#162 id=162 data-nosnippet>162</a>                            #root::dfir_pipes::push::map(
-<a href=#163 id=163 data-nosnippet>163</a>                                |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| ::std::clone::Clone::clone(<span class="kw-2">&amp;*</span>__val),
+<a href=#163 id=163 data-nosnippet>163</a>                                |__val: <span class="kw-2">&amp;mut </span><span class="kw">_</span>| #root::util::clone_generic(<span class="kw-2">&amp;*</span>__val),
 <a href=#164 id=164 data-nosnippet>164</a>                                #output,
 <a href=#165 id=165 data-nosnippet>165</a>                            ),
 <a href=#166 id=166 data-nosnippet>166</a>                        ),

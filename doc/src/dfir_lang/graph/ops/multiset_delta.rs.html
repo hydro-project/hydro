@@ -88,7 +88,7 @@
 <a href=#88 id=88 data-nosnippet>88</a>                    #curr_data.borrow_mut(),
 <a href=#89 id=89 data-nosnippet>89</a>                );
 <a href=#90 id=90 data-nosnippet>90</a>
-<a href=#91 id=91 data-nosnippet>91</a>                <span class="kw-2">*</span>curr_map.entry(<span class="attr">#[allow(clippy::clone_on_copy)] </span>item.clone()).or_insert(<span class="number">0_usize</span>) += <span class="number">1</span>;
+<a href=#91 id=91 data-nosnippet>91</a>                <span class="kw-2">*</span>curr_map.entry(#root::util::clone_generic(item)).or_insert(<span class="number">0_usize</span>) += <span class="number">1</span>;
 <a href=#92 id=92 data-nosnippet>92</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(old_count) = prev_map.get_mut(item) {
 <a href=#93 id=93 data-nosnippet>93</a>                    <span class="attr">#[allow(clippy::absurd_extreme_comparisons)] </span><span class="comment">// Usize cannot be less than zero.
 <a href=#94 id=94 data-nosnippet>94</a>                    </span><span class="kw">if </span><span class="kw-2">*</span>old_count &lt;= <span class="number">0 </span>{

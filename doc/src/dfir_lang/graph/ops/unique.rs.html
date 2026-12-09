@@ -87,7 +87,7 @@
 <a href=#87 id=87 data-nosnippet>87</a>            |item| {
 <a href=#88 id=88 data-nosnippet>88</a>                <span class="kw">if </span>!#uniquedata_ident.contains(item) {
 <a href=#89 id=89 data-nosnippet>89</a>                    <span class="comment">// `insert` reports whether the value was new; `contains` already decided that.
-<a href=#90 id=90 data-nosnippet>90</a>                    </span><span class="kw">let _ </span>= #uniquedata_ident.insert(::std::clone::Clone::clone(item));
+<a href=#90 id=90 data-nosnippet>90</a>                    </span><span class="kw">let _ </span>= #uniquedata_ident.insert(#root::util::clone_generic(item));
 <a href=#91 id=91 data-nosnippet>91</a>                    <span class="bool-val">true
 <a href=#92 id=92 data-nosnippet>92</a>                </span>} <span class="kw">else </span>{
 <a href=#93 id=93 data-nosnippet>93</a>                    <span class="bool-val">false
