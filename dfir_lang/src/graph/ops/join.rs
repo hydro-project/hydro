@@ -190,6 +190,9 @@ pub const JOIN: OperatorConstraints = OperatorConstraints {
         };
         let write_iterator = quote_spanned! {op_span=>
             let #ident = {
+                // The return type spells out the `Merged`/`Or` projections of the inputs'
+                // associated types, which exceeds clippy's default type complexity threshold.
+                #[allow(clippy::type_complexity, reason = "codegen")]
                 #[inline(always)]
                 #asyncness fn check_inputs<'a, K, I1, V1, I2, V2>(
                     lhs: I1,
