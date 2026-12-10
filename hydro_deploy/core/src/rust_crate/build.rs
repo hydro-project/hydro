@@ -15,9 +15,12 @@ use crate::progress::ProgressTracker;
 /// Build parameters for [`build_crate_memoized`].
 #[derive(PartialEq, Eq, Hash, Clone)]
 pub struct BuildParams {
-    /// The working directory for the build, where the `cargo build` command will be run. Crate root.
+    /// The crate root, which `cargo` runs from unless [`Self::cargo_config_dir`] is set.
     /// [`Self::new`] canonicalizes this path.
     src: PathBuf,
+    /// See [`RustCrate::cargo_config_dir`](crate::rust_crate::RustCrate::cargo_config_dir).
+    /// [`Self::new`] canonicalizes this path.
+    cargo_config_dir: Option<PathBuf>,
     /// The workspace root encompassing the build, which may be a parent of `src` in a multi-crate
     /// workspace.
     workspace_root: PathBuf,
@@ -48,6 +51,7 @@ impl BuildParams {
     pub fn new(
         src: impl AsRef<Path>,
         workspace_root: impl AsRef<Path>,
+        cargo_config_dir: Option<PathBuf>,
         bin: Option<String>,
         example: Option<String>,
         profile: Option<String>,
@@ -80,8 +84,18 @@ impl BuildParams {
             )
         });
 
+        let cargo_config_dir = cargo_config_dir.map(|dir| {
+            dunce::canonicalize(&dir).unwrap_or_else(|e| {
+                panic!(
+                    "Failed to canonicalize path `{}` for build: {e}.",
+                    dir.display(),
+                )
+            })
+        });
+
         BuildParams {
             src,
+            cargo_config_dir,
             workspace_root,
             bin,
             example,
@@ -95,6 +109,25 @@ impl BuildParams {
             features,
             config,
         }
+    }
+
+    /// Starts `cargo <subcommand>` on the crate: run from [`Self::cargo_config_dir`] with
+    /// `--manifest-path` if that is set, otherwise from [`Self::src`].
+    fn cargo(&self, subcommand: &str) -> Command {
+        let mut command = Command::new("cargo");
+        command.arg(subcommand);
+        match &self.cargo_config_dir {
+            Some(dir) => {
+                command.current_dir(dir);
+                command
+                    .arg("--manifest-path")
+                    .arg(self.src.join("Cargo.toml"));
+            }
+            None => {
+                command.current_dir(&self.src);
+            }
+        }
+        command
     }
 }
 
@@ -165,7 +198,6 @@ pub async fn build_crate_memoized(params: BuildParams) -> Result<&'static BuildO
                             std::env::current_exe().unwrap(),
                         ];
 
-                        let src = params.src.clone();
                         let profile = params.profile.clone();
                         let no_default_features = params.no_default_features;
                         let features_for_closure = features.clone();
@@ -199,9 +231,8 @@ pub async fn build_crate_memoized(params: BuildParams) -> Result<&'static BuildO
                                 // variant would statically link libstd and the final example
                                 // builds would fail to link ("cannot satisfy dependencies so
                                 // `std` only shows up once").
-                                let mut lib_cmd = Command::new("cargo");
-                                lib_cmd.current_dir(&src);
-                                lib_cmd.args(["build", "--locked", "--lib"]);
+                                let mut lib_cmd = params.cargo("build");
+                                lib_cmd.args(["--locked", "--lib"]);
                                 if let Some(profile) = profile.as_ref() {
                                     lib_cmd.args(["--profile", profile]);
                                 }
@@ -246,8 +277,8 @@ pub async fn build_crate_memoized(params: BuildParams) -> Result<&'static BuildO
                         None
                     };
 
-                    let mut command = Command::new("cargo");
-                    command.args(["build", if params.dylib_package.is_some() { "--frozen" } else { "--locked" }]);
+                    let mut command = params.cargo("build");
+                    command.arg(if params.dylib_package.is_some() { "--frozen" } else { "--locked" });
 
                     if let Some(profile) = params.profile.as_ref() {
                         command.args(["--profile", profile]);
@@ -289,7 +320,6 @@ pub async fn build_crate_memoized(params: BuildParams) -> Result<&'static BuildO
                     }
 
                     let mut spawned = command
-                        .current_dir(&params.src)
                         .stdout(Stdio::piped())
                         .stderr(Stdio::piped())
                         .stdin(Stdio::null())

@@ -93,6 +93,8 @@ fn clean_bin_name_prefix(bin_name_prefix: &str) -> String {
 pub struct TrybuildConfig {
     pub project_dir: PathBuf,
     pub target_dir: PathBuf,
+    /// The source crate's workspace root, which `cargo` runs from (see [`project_cargo`]).
+    pub workspace_dir: PathBuf,
     /// The cargo package name of the generated project's `dylib` crate, which the dynamically
     /// linked examples (sim and localhost deploys) load at runtime.
     pub dylib_package_name: String,
@@ -154,8 +156,13 @@ pub fn create_graph_trybuild(
         hash
     };
 
-    let (project_dir, target_dir, dylib_package_name, mut cur_bin_enabled_features) =
-        create_trybuild().unwrap();
+    let TrybuildProject {
+        project_dir,
+        target_dir,
+        workspace_dir,
+        dylib_package_name,
+        features: mut cur_bin_enabled_features,
+    } = create_trybuild().unwrap();
 
     // Determine which crate's examples folder to use based on linking mode
     let examples_dir = match linking_mode {
@@ -195,6 +202,7 @@ pub fn create_graph_trybuild(
         TrybuildConfig {
             project_dir,
             target_dir,
+            workspace_dir,
             dylib_package_name,
             features: cur_bin_enabled_features,
             #[cfg(any(feature = "deploy", feature = "maelstrom"))]
@@ -502,7 +510,7 @@ fn forward_profile(command: &mut std::process::Command, profile: &str) {
 /// the comment at the link site).
 #[cfg(any(feature = "sim", feature = "maelstrom"))]
 pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBuf, ()> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     let ExampleBuildConfig {
         trybuild,
@@ -513,8 +521,8 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
         set_trybuild_lib_name,
     } = config;
 
-    // Run from the dylib-examples crate, which has the dylib as a dependency.
-    let crate_to_compile = path!(trybuild.project_dir / "dylib-examples");
+    // Build the dylib-examples crate, which has the dylib as a dependency.
+    let manifest_to_compile = path!(trybuild.project_dir / "dylib-examples" / "Cargo.toml");
 
     // With an explicit compilation target (`cargo sim` sets one, see `cargo-sim`) cargo keeps
     // target artifacts under `<triple>/<profile>/` and host artifacts under `<profile>/`; the
@@ -575,9 +583,9 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
                 // built first wins. Building the dylib as a primary target would poison the
                 // cache with a statically-linked-std variant that later fails to link into
                 // examples ("cannot satisfy dependencies so `std` only shows up once").
-                let mut lib_cmd = Command::new("cargo");
-                lib_cmd.current_dir(&crate_to_compile);
-                lib_cmd.args(["build", "--locked", "--lib"]);
+                let mut lib_cmd =
+                    project_cargo(&trybuild.workspace_dir, "build", &manifest_to_compile);
+                lib_cmd.args(["--locked", "--lib"]);
                 lib_cmd.args(["--target-dir", prebuild_target.to_str().unwrap()]);
                 lib_cmd.arg("--no-default-features");
                 lib_cmd.args(["--features", &features_str]);
@@ -615,9 +623,8 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
 
     let final_build_span =
         tracing::debug_span!(target: "hydro_build", "final_build", bin_name = %bin_name).entered();
-    let mut command = Command::new("cargo");
-    command.current_dir(&crate_to_compile);
-    command.args(["rustc", "--frozen"]);
+    let mut command = project_cargo(&trybuild.workspace_dir, "rustc", &manifest_to_compile);
+    command.arg("--frozen");
     command.args(["--example", &example_name]);
     command.args(["--target-dir", final_target_dir.to_str().unwrap()]);
     // Never enable default features: the generated example gets exactly the
@@ -699,7 +706,7 @@ pub fn compile_trybuild_example(config: ExampleBuildConfig<'_>) -> Result<PathBu
     tracing::debug!(
         target: "hydro_build",
         "final build command (cwd={}): {:?}",
-        crate_to_compile.display(),
+        trybuild.workspace_dir.display(),
         command
     );
 
@@ -944,8 +951,29 @@ pub(crate) fn write_staged_source_cached(source_dir: &Path, crate_name: &str, pr
     }
 }
 
-pub fn create_trybuild()
--> Result<(PathBuf, PathBuf, String, Option<Vec<String>>), trybuild_internals_api::error::Error> {
+/// A generated trybuild project, as set up by [`create_trybuild`].
+pub struct TrybuildProject {
+    pub project_dir: PathBuf,
+    pub target_dir: PathBuf,
+    /// See [`TrybuildConfig::workspace_dir`].
+    pub workspace_dir: PathBuf,
+    pub dylib_package_name: String,
+    pub features: Option<Vec<String>>,
+}
+
+/// Starts `cargo <subcommand>` on the generated package whose manifest is `manifest`. Cargo reads
+/// configuration (`.cargo/config.toml`) from its working directory and that directory's parents,
+/// not from the manifest's directory, so running from the source crate's `workspace_dir` builds
+/// the package with the workspace's configuration, relative paths in it resolving as they do
+/// there.
+fn project_cargo(workspace_dir: &Path, subcommand: &str, manifest: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new("cargo");
+    command.current_dir(workspace_dir);
+    command.arg(subcommand).arg("--manifest-path").arg(manifest);
+    command
+}
+
+pub fn create_trybuild() -> Result<TrybuildProject, trybuild_internals_api::error::Error> {
     let _span = tracing::debug_span!(target: "hydro_build", "create_trybuild").entered();
     let Metadata {
         target_directory: target_dir,
@@ -1312,17 +1340,25 @@ members = ["dylib", "dylib-examples"]
                     &path!(project.dir / "Cargo.lock"),
                 )?;
             } else {
-                let _ = cargo::cargo(&project).arg("generate-lockfile").status();
+                let _ = cargo::cargo(&project)
+                    .current_dir(&project.workspace)
+                    .arg("generate-lockfile")
+                    .arg("--manifest-path")
+                    .arg(path!(project.dir / "Cargo.toml"))
+                    .status();
             }
 
             // not `--offline` because some new runtime features may be enabled
-            std::process::Command::new("cargo")
-                .current_dir(&project.dir)
-                .args(["update", "-w"]) // -w to not actually update any versions
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .unwrap();
+            project_cargo(
+                project.workspace.as_ref(),
+                "update",
+                &path!(project.dir / "Cargo.toml"),
+            )
+            .arg("-w") // -w to not actually update any versions
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
 
             write_atomic(
                 trybuild_hash.as_bytes(),
@@ -1334,17 +1370,6 @@ members = ["dylib", "dylib-examples"]
         let examples_folder = path!(project.dir / "examples");
         fs::create_dir_all(&examples_folder)?;
 
-        let workspace_dot_cargo_config_toml = path!(project.workspace / ".cargo" / "config.toml");
-        if workspace_dot_cargo_config_toml.exists() {
-            let dot_cargo_folder = path!(project.dir / ".cargo");
-            fs::create_dir_all(&dot_cargo_folder)?;
-
-            write_atomic(
-                fs::read_to_string(&workspace_dot_cargo_config_toml)?.as_ref(),
-                &path!(dot_cargo_folder / "config.toml"),
-            )?;
-        }
-
         let vscode_folder = path!(project.dir / ".vscode");
         fs::create_dir_all(&vscode_folder)?;
         write_atomic(
@@ -1353,12 +1378,13 @@ members = ["dylib", "dylib-examples"]
         )?;
     }
 
-    Ok((
-        project.dir.as_ref().into(),
-        project.target_dir.as_ref().into(),
+    Ok(TrybuildProject {
+        project_dir: project.dir.as_ref().into(),
+        target_dir: project.target_dir.as_ref().into(),
+        workspace_dir: project.workspace.as_ref().into(),
         dylib_package_name,
-        project.features,
-    ))
+        features: project.features,
+    })
 }
 
 fn check_contents(contents: &[u8], path: &Path) -> Result<bool, std::io::Error> {

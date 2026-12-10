@@ -31,6 +31,9 @@ pub struct BuildConfig {
     pub project_dir: String,
     /// Path to the target directory
     pub target_dir: String,
+    /// Directory to run `cargo` from, with `--manifest-path` naming the project, so that it reads
+    /// the source workspace's cargo configuration: the generated project has none of its own.
+    pub workspace_dir: String,
     /// Example/binary name to build
     pub bin_name: String,
     /// Package name containing the example (for -p flag)
@@ -441,6 +444,7 @@ fn build_info_from_config(
     BuildConfig {
         project_dir: config.project_dir.to_string_lossy().into_owned(),
         target_dir: config.target_dir.to_string_lossy().into_owned(),
+        workspace_dir: config.workspace_dir.to_string_lossy().into_owned(),
         bin_name: bin_name.to_owned(),
         package_name,
         features,
