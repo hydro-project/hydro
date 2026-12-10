@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1796837276701,
+  "lastUpdate": 1796929381616,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -329279,6 +329279,208 @@
             "name": "raft_bench",
             "value": 1398457.6,
             "range": "± 24089.21",
+            "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "luckyworkama",
+            "username": "luckyworkama",
+            "email": "220770177+luckyworkama@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "18a9081f3187fdf19c6d604d0b9df1e6f06c9b66",
+          "message": "fix(hydro_lang)!: build generated projects with the source workspace's cargo config (#3417)\n\nso previously, trybuild projects would get the source workspace's cargo\nconfig by copying the .cargo/config.toml file over, this causes some\nproblem when you delete that config since there's nothing to delete it.\nThere's also a lot of other actual problems with the copying approach,\nlike somehow it kind of gets the config applied twice i think (the\nrustflags stack up, since it walks up the directory chain and looks at\nall the parent .cargo dirs?).\n\nProbably a better approach is to just make sure cargo can see the\noriginal .cargo/config.toml and apply it as necessary, then you don't\nneed to worry about it getting out of sync.\n\nThat's what this change does. It uses `.current_dir` to set the working\ndirectory of the compilation to the host workspace, and then uses\n`--manifest-path` to point to the trybuild project.\n\nBREAKING CHANGE: `hydro_deploy`'s `BuildParams::new` takes a new\n`cargo_config_dir` argument\nBREAKING CHANGE: the ECS deploy's `BuildConfig` has a new\n`workspace_dir` field; toolchains building from it should run `cargo`\nfrom that directory",
+          "timestamp": "2026-12-10T00:03:10Z",
+          "url": "https://github.com/hydro-project/hydro/commit/18a9081f3187fdf19c6d604d0b9df1e6f06c9b66"
+        },
+        "date": 1796929381549,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 621908,
+            "range": "± 7035",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 6839560,
+            "range": "± 40886",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 6838605,
+            "range": "± 90794",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 11319,
+            "range": "± 252",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 8451094,
+            "range": "± 60026",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 949903,
+            "range": "± 16639",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 1022494,
+            "range": "± 22275",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 52951951,
+            "range": "± 2285989",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 6531229,
+            "range": "± 154430",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 45296989,
+            "range": "± 926400",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 6840205,
+            "range": "± 111259",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 6844802,
+            "range": "± 41112",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 37735814,
+            "range": "± 830423",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 6497,
+            "range": "± 48",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 22001,
+            "range": "± 183",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 6453,
+            "range": "± 43",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 6896,
+            "range": "± 77",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 524365,
+            "range": "± 6163",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 54835,
+            "range": "± 424",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 41056,
+            "range": "± 382",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 16947,
+            "range": "± 136",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 10183,
+            "range": "± 103",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1146,
+            "range": "± 27",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 73153,
+            "range": "± 237",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 77539,
+            "range": "± 556",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 6690,
+            "range": "± 61",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 16502,
+            "range": "± 130",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 45018,
+            "range": "± 1379",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 7035,
+            "range": "± 49",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 227940,
+            "range": "± 717.22",
             "unit": "ops/s"
           }
         ]
