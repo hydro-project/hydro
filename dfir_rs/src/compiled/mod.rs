@@ -4,5 +4,4 @@
 //!
 //! This module contains some extra helpers and adaptors for use with them.
 
-pub mod pull;
 pub mod push;

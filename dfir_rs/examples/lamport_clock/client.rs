@@ -2,8 +2,8 @@ use std::net::SocketAddr;
 
 use chrono::prelude::*;
 use dfir_rs::dfir_syntax;
-use dfir_rs::lattices::{Max, Merge};
 use dfir_rs::util::{bind_udp_bytes, ipv4_resolve};
+use lattices::{Max, Merge};
 
 use crate::Opts;
 use crate::helpers::print_graph;
