@@ -419,8 +419,10 @@ where
     M: MetricsState,
     F: FnMut(&mut Context<M>) -> bool,
 {
-fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
-        async move { (self.func)(ctx) }
+    // Lazy (runs on first poll, not on construction) like any other future, so wrappers that
+    // instrument or guard polling (e.g. the sim's panic guard) see the tick's work.
+    async fn call_tick(&mut self, ctx: &mut Context<M>) -> bool {
+        (self.func)(ctx)
     }
 }
 
