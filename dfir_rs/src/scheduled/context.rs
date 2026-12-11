@@ -419,8 +419,8 @@ where
     M: MetricsState,
     F: FnMut(&mut Context<M>) -> bool,
 {
-    fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
-        std::future::ready((self.func)(ctx))
+fn call_tick<'a>(&'a mut self, ctx: &'a mut Context<M>) -> impl Future<Output = bool> + 'a {
+        async move { (self.func)(ctx) }
     }
 }
 
