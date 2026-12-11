@@ -20,8 +20,6 @@ members = [
     "hydro_test_template",
     "hydro_verus_tests",
     "include_mdtests",
-    "lattices_macro",
-    "lattices",
     "multiplatform_test",
     "sinktools",
     "variadics_macro",

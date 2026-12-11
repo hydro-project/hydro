@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bincode::options;
 use bytes::{BufMut, Bytes, BytesMut};
 use dfir_lang::graph::{WriteConfig, WriteGraphType};
-use dfir_pipes::pull::HalfMultisetJoinState;
+use dfir_pipes::pull::{FoldFrom, HalfMultisetJoinState};
 use dfir_rs::dfir_syntax;
 use dfir_rs::scheduled::ticks::TickInstant;
 use futures::Stream;
-use lattices::map_union::{MapUnionHashMap, MapUnionSingletonMap};
+use lattices::map_union::MapUnionHashMap;
 use lattices::set_union::SetUnionSingletonSet;
-use lattices::{Max, Point, WithBot};
+use lattices::{LatticeFrom, Max, Merge, Point, WithBot};
 use rand::RngExt;
 use serde::Serialize;
 use serde::de::DeserializeSeed;
@@ -236,10 +236,14 @@ pub fn run_server<RX>(
                     -> [signal]batcher;
 
                 // broadcast out locally generated changes to other nodes.
-                demux_broadcast = map(|(key, reg)| MapUnionSingletonMap::new_from((key, reg)))
+                demux_broadcast = map(|(key, reg)| MapUnionHashMap::new_from([(key, reg)]))
                     -> [input]batcher;
 
-                batcher = _lattice_fold_batch::<MapUnionHashMap<_, _>>()
+                // Buffer local changes until the next `ticker` signal, then merge them into one lattice.
+                batcher = defer_signal()
+                    -> reduce::<'tick>(|acc: &mut MapUnionHashMap<_, _>, delta| {
+                        let _changed = Merge::merge(acc, delta);
+                    })
                     -> map(|lattice| {
                         use bincode::Options;
                         let serialization_options = options();
@@ -257,7 +261,18 @@ pub fn run_server<RX>(
                     -> for_each(|(node_id, serialized_req)| process_to_peers_tx.try_send((serialized_req, node_id)).unwrap());
 
                 // join for lookups
-                lookup = _lattice_join_fused_join::<'static, 'tick, MyLastWriteWins<BUFFER_SIZE>, MySetUnion>();
+                // Lattice-merge each side by key, then join.
+                lookup = join_fused::<'static, 'tick>(
+                    FoldFrom::new(
+                        <MyLastWriteWins<BUFFER_SIZE> as LatticeFrom<_>>::lattice_from,
+                        |state, delta| {
+                            let _changed = Merge::merge(state, delta);
+                        },
+                    ),
+                    FoldFrom::new(<MySetUnion as LatticeFrom<_>>::lattice_from, |state, delta| {
+                        let _changed = Merge::merge(state, delta);
+                    }),
+                );
 
                 demux_store = union()
                     // -> inspect(|x| println!("{server_id}:{:5}: stores-into-lookup: {x:?}", context.current_tick()))
@@ -273,11 +288,7 @@ pub fn run_server<RX>(
 
                 // Send get results back to user
                 lookup
-                    -> map(|singleton_map: lattices::map_union::MapUnionSingletonMap<_, lattices::Pair::<MyLastWriteWins<BUFFER_SIZE>, MySetUnion>>| {
-                        let lattices::collections::SingletonMap(k, v) = singleton_map.into_reveal();
-                        (k, (v.into_reveal()))
-                    })
-                    -> map(|(key, (reg, gets))| {
+                    -> map(|(key, (reg, gets)): (_, (MyLastWriteWins<BUFFER_SIZE>, MySetUnion))| {
                         gets.0.into_iter().map(move |(dest, _seq_num)| {
                             (KvsResponse::GetResponse { key, reg: reg.clone() }, dest)
                         })

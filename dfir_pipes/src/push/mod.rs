@@ -36,9 +36,6 @@ mod sink_compat;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 mod sort;
-#[cfg(feature = "lattices")]
-#[cfg_attr(docsrs, doc(cfg(feature = "lattices")))]
-mod state_push;
 mod unzip;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
@@ -82,9 +79,6 @@ pub use sink_compat::SinkCompat;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
 pub use sort::Sort;
-#[cfg(feature = "lattices")]
-#[cfg_attr(docsrs, doc(cfg(feature = "lattices")))]
-pub use state_push::{StatePush, state_push};
 pub use unzip::Unzip;
 #[cfg(feature = "alloc")]
 #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
