@@ -1209,7 +1209,7 @@ impl DfirGraph {
     /// instead of runtime handoffs. Each call to the closure runs one tick.
     ///
     /// The closure is `async` only if some operator in the graph may suspend
-    /// (see [`Self::may_pend`]); otherwise it is a plain `FnMut` and every
+    /// (see [`PendAnalysis::may_pend`]); otherwise it is a plain `FnMut` and every
     /// pipeline future in it is run synchronously via `dfir_pipes::RunSync`.
     ///
     /// The generated code block evaluates to a `Dfir` instance wrapping the
@@ -1452,12 +1452,6 @@ impl DfirGraph {
 
         // 2. Collect per-subgraph recv & send handoffs.
         let subgraph_handoffs = self.helper_collect_subgraph_handoffs();
-
-        // Whether any future in the dataflow may genuinely suspend. If not, the tick is emitted as
-        // a plain `FnMut` closure rather than an `async` one: with every pipeline future already
-        // run via `RunSync`, nothing in the body needs an `.await`, and dropping the `async`
-        // removes the generator state machine around it. See [`Self::may_pend`].
-        let tick_may_pend = self.may_pend();
 
         // 3. Use pre-computed subgraph topological order.
         let all_subgraphs: Vec<_> = self
@@ -2362,9 +2356,14 @@ impl DfirGraph {
 
                 let run_sg = if options.include_metrics_tracking {
                     // When metrics are tracked, the subgraph body is wrapped so it can be
-                    // individually instrumented: as an `async` block whose polls are timed, or,
-                    // in a synchronous tick, as a closure timed as a single poll.
-                    let instrumented = if tick_may_pend {
+                    // individually instrumented. Every `.await` in the body comes from an operator
+                    // in this subgraph which may pend (`op_may_pend`, `pivot_may_pend`). If any
+                    // does, the tick is `async` (see `tick_may_pend` below) and the body is an
+                    // `async` block whose polls are timed; otherwise the body is synchronous and
+                    // is run as a closure timed as a single poll, whether or not the tick is
+                    // `async`.
+                    let sg_may_pend = subgraph_nodes.iter().any(|&node_id| op_may_pend[node_id]);
+                    let instrumented = if sg_may_pend {
                         quote! {
                             #root::scheduled::metrics::InstrumentSubgraph::new(
                                 async { #sg_body },
@@ -2551,7 +2550,12 @@ impl DfirGraph {
             })
             .collect();
 
-        // The tick closure is `async` only if something in it may suspend; see `tick_may_pend`.
+        // Whether any future in the dataflow may genuinely suspend, now that every operator has
+        // reported its `OperatorWriteOutput::may_pend`. If not, the tick is emitted as a plain
+        // `FnMut` closure rather than an `async` one: with every pipeline future already run via
+        // `RunSync`, nothing in the body needs an `.await`, and dropping the `async` removes the
+        // generator state machine around it. See [`PendAnalysis::may_pend`].
+        let tick_may_pend = pend_analysis.may_pend();
         let (asyncness, tick_closure_fn, await_holding_allow) = if tick_may_pend {
             (
                 quote! { async },

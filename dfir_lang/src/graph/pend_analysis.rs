@@ -27,8 +27,10 @@ impl PendAnalysis {
     /// Whether anything in the dataflow may pend. Any pending eager step pends through an input,
     /// which is itself an operator which may pend.
     ///
+    /// If `false`, codegen emits the tick as a plain `FnMut` closure rather than an `async` one.
     /// With [`AsCodeOptions::include_metrics_tracking`](super::AsCodeOptions::include_metrics_tracking),
-    /// codegen wraps every subgraph in an `async` block for instrumentation, independent of this.
+    /// each subgraph whose operators may pend is wrapped in an instrumented `async` block, and each
+    /// synchronous subgraph in an instrumented closure.
     pub fn may_pend(&self) -> bool {
         self.may_pend
     }
