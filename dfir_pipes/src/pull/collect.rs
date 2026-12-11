@@ -3,8 +3,8 @@ use core::task::Poll;
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::pull::{Pull, PullStep};
+use crate::{Context, No, RunSync};
 
 pin_project! {
     /// Future that collects all items from a pull into a collection.
@@ -59,5 +59,33 @@ where
                 PullStep::Ended(_) => Poll::Ready(core::mem::take(this.collect)),
             };
         }
+    }
+}
+
+/// Synchronous when the input pull is: see [`RunSync`].
+impl<Prev, C> RunSync for Collect<Prev, C>
+where
+    Prev: for<'ctx> Pull<Ctx<'ctx> = (), CanPend = No>,
+    C: Default + Extend<Prev::Item>,
+{
+    fn run_sync(self) -> Self::Output {
+        crate::poll_sync(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate alloc;
+    use alloc::vec;
+    use alloc::vec::Vec;
+
+    use crate::RunSync;
+    use crate::pull::{self, Pull};
+
+    /// `run_sync` collects every item, with no task context.
+    #[test]
+    fn collect_run_sync() {
+        let out: Vec<i32> = pull::iter(1..=3).collect().run_sync();
+        assert_eq!(vec![1, 2, 3], out);
     }
 }

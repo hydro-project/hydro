@@ -143,8 +143,8 @@ pub struct OperatorWriteOutput {
     /// its inputs, which already report it, so it is not reported separately.
     ///
     /// Report exactly what the generated code does: `true` iff the pipe may return `Pending`, its
-    /// `CanPend` type may be `Yes`, or its `Ctx` type may be other than `()`. Once codegen runs
-    /// stages deemed synchronous via `dfir_pipes::RunSync`, a wrong `false` is a type error in the
+    /// `CanPend` type may be `Yes`, or its `Ctx` type may be other than `()`. Codegen runs stages
+    /// deemed synchronous via `dfir_pipes::RunSync`, so a wrong `false` is a type error in the
     /// generated code, and a wrong `true` forces an unneeded `.await` on the subgraph.
     pub may_pend: bool,
 }
@@ -197,7 +197,7 @@ pub fn identity_write_iterator_fn(
         let input = &inputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_input<Pull, Item>(pull: Pull) -> impl #root::dfir_pipes::pull::Pull<Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
+                fn check_input<Pull, Item>(pull: Pull) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Pull::Ctx<'ctx>, Item = Item, Meta = Pull::Meta, CanPend = Pull::CanPend, CanEnd = Pull::CanEnd>
                 where
                     Pull: #root::dfir_pipes::pull::Pull<Item = Item>,
                 {
@@ -210,7 +210,7 @@ pub fn identity_write_iterator_fn(
         let output = &outputs[0];
         quote_spanned! {op_span=>
             let #ident = {
-                fn check_output<Psh, Item>(push: Psh) -> impl #root::dfir_pipes::push::Push<Item, (), CanPend = Psh::CanPend>
+                fn check_output<Psh, Item>(push: Psh) -> impl for<'ctx> #root::dfir_pipes::push::Push<Item, (), Ctx<'ctx> = Psh::Ctx<'ctx>, CanPend = Psh::CanPend>
                 where
                     Psh: #root::dfir_pipes::push::Push<Item, ()>,
                 {
@@ -256,29 +256,24 @@ pub fn null_write_iterator_fn(
     let iter_type = type_args.first().unwrap_or(&default_type);
 
     if is_pull {
-        quote_spanned! {op_span=>
-            let #ident = #root::dfir_pipes::pull::poll_fn({
-                #(
-                    let mut #inputs = ::std::boxed::Box::pin(#inputs);
-                )*
-                move |_cx| {
-                    // Make sure to poll all `#inputs` to completion.
-                    // NOTE(mingwei): `null()` can only have 0 or 1 inputs, though.
-                    // TODO(mingwei): Do we actually need to poll to completion or can we short-circuit?
-                    #(
-                        let #inputs = #root::dfir_pipes::pull::Pull::pull(
-                            ::std::pin::Pin::as_mut(&mut #inputs),
-                            <_ as #root::dfir_pipes::Context>::from_task(_cx),
-                        );
-                    )*
-                    #(
-                        if let #root::dfir_pipes::pull::PullStep::Pending(_) = #inputs {
-                            return #root::dfir_pipes::pull::PullStep::Pending(#root::dfir_pipes::Yes);
-                        }
-                    )*
-                    #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::Yes, _>::Ended(#root::dfir_pipes::Yes)
-                }
-            });
+        // A `null()` source is an empty pull. A pull-positioned `null()` with an input drains the
+        // input (so its side effects still happen) and yields nothing. Neither pends on its own, so
+        // the pull's `Ctx`/`CanPend` are `()`/`No` or the input's, respectively.
+        //
+        // `null()` itself has at most one input; this is also the stand-in codegen for operators
+        // whose own codegen failed, which may have more. Those are simply dropped, since the
+        // dataflow will not compile anyway.
+        match inputs.split_first() {
+            None => quote_spanned! {op_span=>
+                let #ident = #root::dfir_pipes::pull::empty::<#iter_type>();
+            },
+            Some((input, rest)) => quote_spanned! {op_span=>
+                #( let _ = #rest; )*
+                let #ident = #root::dfir_pipes::pull::Pull::filter_map(
+                    #input,
+                    |_item| ::std::option::Option::<#iter_type>::None,
+                );
+            },
         }
     } else {
         quote_spanned! {op_span=>
@@ -298,9 +293,8 @@ pub const NULL_WRITE_FN: WriteFn = |write_context_args, _| {
         write_iterator,
         write_iterator_after: Default::default(),
         write_tick_end: Default::default(),
-        // In pull position, `null()` is a `poll_fn` typed `CanPend = Yes`. In push position it drops
-        // its outputs.
-        may_pend: write_context_args.is_pull,
+        // In pull position, `null()` drains its input. In push position it drops its outputs.
+        may_pend: write_context_args.is_pull && write_context_args.any_port_may_pend(),
     })
 };
 
@@ -479,6 +473,25 @@ pub struct WriteContextArgs<'a> {
     pub options: &'a AsCodeOptions,
 }
 impl WriteContextArgs<'_> {
+    /// Emits code running the pipeline future `fut` (e.g. a `Pull::fold` or `Pull::for_each`) to
+    /// completion as this operator's eager step, attributed to the operator's work function for
+    /// profiling.
+    ///
+    /// `may_pend` is whether the inputs `fut` drains may pend (from [`Self::inputs_may_pend`]). If
+    /// so this `.await`s the future; otherwise it runs it synchronously via `dfir_pipes::RunSync`,
+    /// whose bounds make the type checker verify that the pipeline indeed cannot pend.
+    pub fn run_eager(&self, may_pend: bool, fut: TokenStream) -> TokenStream {
+        let root = self.root;
+        let op_span = self.op_span;
+        if may_pend {
+            let work_fn_async = self.work_fn_async;
+            quote_spanned! {op_span=> #work_fn_async(#fut).await }
+        } else {
+            let work_fn = self.work_fn;
+            quote_spanned! {op_span=> #work_fn(|| #root::dfir_pipes::RunSync::run_sync(#fut)) }
+        }
+    }
+
     /// Generate a (almost certainly) unique identifier with the given suffix.
     ///
     /// Includes the subgraph and node IDs in the generated identifier.

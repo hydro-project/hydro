@@ -81,6 +81,9 @@ pub const LATTICE_BIMORPHISM: OperatorConstraints = OperatorConstraints {
                     #lhs_state,
                     #rhs_state,
                 );
+                // The return type spells out the `Merged`/`Or`/`And` projections of the inputs'
+                // associated types, which exceeds clippy's default type complexity threshold.
+                #[allow(clippy::type_complexity, reason = "codegen")]
                 #[inline(always)]
                 fn check_inputs<'a, Func, LhsPull, RhsPull, LhsState, RhsState, Output>(
                     lhs_pull: LhsPull,
@@ -88,7 +91,8 @@ pub const LATTICE_BIMORPHISM: OperatorConstraints = OperatorConstraints {
                     func: Func,
                     lhs_state: &'a LhsState,
                     rhs_state: &'a RhsState,
-                ) -> impl #root::dfir_pipes::pull::Pull<
+                ) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<
+                    Ctx<'ctx> = <LhsPull::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<RhsPull::Ctx<'ctx>>,
                     Item = Output,
                     Meta = (),
                     CanPend = <LhsPull::CanPend as #root::dfir_pipes::Toggle>::Or<RhsPull::CanPend>,
