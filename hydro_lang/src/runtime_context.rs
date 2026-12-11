@@ -16,8 +16,9 @@ pub static RUNTIME_CONTEXT: RuntimeContext<'static> = RuntimeContext { _private:
 /// The exposed type is `&Context<()>` (the "no metrics" typestate), since whether the actual
 /// runtime context tracks metrics is only decided at deploy time (e.g. by telemetry sidecars).
 /// `Context<()>` only exposes the methods available on *every* `Context<M>` (e.g.
-/// [`Context::current_tick`]), so quoted code type-checked against it will also compile against
-/// the real context regardless of which metrics typestate it ends up with.
+/// [`ContextCore::current_tick`](dfir_rs::scheduled::context::ContextCore::current_tick), reached
+/// through `Deref`), so quoted code type-checked against it will also compile against the real
+/// context regardless of which metrics typestate (or I/O struct) it ends up with.
 #[derive(Clone, Copy)]
 pub struct RuntimeContext<'a> {
     _private: &'a (),

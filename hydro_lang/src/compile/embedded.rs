@@ -2,23 +2,38 @@
 //!
 //! Instead of compiling each location into a standalone binary, this backend generates
 //! a Rust source file containing one function per location. Each function returns a
-//! `dfir_rs::scheduled::graph::Dfir` that can be manually driven by the caller.
+//! `dfir_rs::scheduled::context::Dfir` that can be manually driven by the caller.
 //!
 //! This is useful when you want full control over where and how the projected DFIR
 //! code runs (e.g. embedding it into an existing application).
 //!
+//! # I/O
+//!
+//! Every stream crossing a location's boundary is a field of one generated struct, the
+//! location's `EmbeddedIo`, which the generated function takes and the returned `Dfir` owns (in
+//! its `Context`). Each field is a `Vec` wrapped in the type that records the host's agreement to
+//! its guarantees (see [`embedded_runtime`](crate::compile::embedded_runtime)):
+//!
+//! - `in_<name>`: a stream input ([`EmbeddedInputChannel`](crate::compile::embedded_runtime::EmbeddedInputChannel)).
+//! - `out_<name>`: an output ([`EmbeddedOutputChannel`](crate::compile::embedded_runtime::EmbeddedOutputChannel)).
+//! - `net_in_<name>` / `net_out_<name>`: the receiving / sending end of a network channel
+//!   ([`EmbeddedNetworkInputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkInputChannel) /
+//!   [`EmbeddedNetworkOutputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkOutputChannel)).
+//! - `membership_<cluster>`: the membership events of a cluster
+//!   ([`EmbeddedInputChannel`](crate::compile::embedded_runtime::EmbeddedInputChannel)).
+//!
+//! On every tick the dataflow drains the `in_*`, `net_in_*` and `membership_*` fields and appends
+//! to the `out_*` and `net_out_*` fields. Between ticks the host fills and drains them through
+//! `Dfir::io_mut`. Filling a field does not schedule a tick; the host runs ticks itself (e.g.
+//! with `Dfir::run_tick_sync` or `Dfir::run_available_sync`).
+//!
+//! Singleton inputs are plain values, passed once (in an `EmbeddedSingletons` struct) when the
+//! dataflow is built.
+//!
 //! # Networking
 //!
-//! Process and cluster networking (o2o, o2m, m2o, m2m) is supported. When a location has network
-//! sends or receives, the generated function takes additional `network_out` and
-//! `network_in` parameters whose types are generated structs with one field per
-//! network port (named after the channel). Network channels must be named via
-//! `.name()` on the networking config.
-//!
-//! - Sinks (`EmbeddedNetworkOut`): one `FnMut(..)` field per outgoing channel, wrapped in a
-//!   [`EmbeddedNetworkOutputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkOutputChannel).
-//! - Sources (`EmbeddedNetworkIn`): one `Stream` field per incoming channel, wrapped in a
-//!   [`EmbeddedNetworkInputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkInputChannel).
+//! Process and cluster networking (o2o, o2m, m2o, m2m) is supported. Network channels must be
+//! named via `.name()` on the networking config; the name names the channel's fields.
 //!
 //! Each location's module also has a marker type per channel end (`outgoing::*` and
 //! `incoming::*`) implementing
@@ -27,17 +42,18 @@
 //! one delivered) and the channel's network config, which the host agrees to.
 //!
 //! The exact field types depend on the channel's serialization:
-//! - With [`bincode`](crate::networking::Bincode) serialization, Hydro serializes to bytes, so
-//!   sinks are `FnMut(Bytes)` and sources are `Stream<Item = Result<BytesMut, io::Error>>`.
+//! - With [`bincode`](crate::networking::Bincode) serialization, Hydro serializes to bytes, so both
+//!   ends are `Vec<Bytes>`, and the host can move a channel's messages from one end to the other
+//!   directly (e.g. with `std::mem::swap`).
 //! - With [`embedded`](crate::networking::Embedded) serialization, the raw element type `T` flows
-//!   across the channel, so sinks are `FnMut(T)` and sources are `Stream<Item = T>` (with no
-//!   transport `Result` — the caller decides how to handle faults).
+//!   across the channel, so both ends are `Vec<T>`.
 //!
-//! Channels addressed to cluster members (demux, cluster sends) also carry the member's ID.
-//! Its type is the `Id` the cluster was created with, which the host chooses.
+//! Channels addressed to cluster members (demux, cluster sends) also carry the member's ID, as
+//! `(Id, payload)` items: the destination at the sending end and the sender at the receiving
+//! end. Its type is the `Id` the cluster was created with, which the host chooses.
 //!
-//! The caller is responsible for wiring these together (e.g. via in-memory channels,
-//! sockets, etc.). External ports are not supported.
+//! The caller is responsible for moving messages between the ends of each channel (e.g. via
+//! in-memory buffers, sockets, etc.). External ports are not supported.
 
 use std::future::Future;
 use std::io::Error;
@@ -349,6 +365,90 @@ pub struct EmbeddedInstantiateEnv {
     /// The clusters whose membership each location needs.
     membership_streams: SparseSecondaryMap<LocationKey, Vec<LocationKey>>,
     boundary: BoundaryGuarantees,
+    /// The generated function name of each location, which names its fields in the I/O structs
+    /// of the locations it is connected to (e.g. `membership_<cluster>`).
+    fn_names: SparseSecondaryMap<LocationKey, String>,
+}
+
+impl EmbeddedInstantiateEnv {
+    /// Registers both ends of the network channel `name`, from the `(location, is_tagged)` at
+    /// `from` to the one at `to`, and returns how the generated DFIR reaches them: the sender
+    /// pushes onto its `net_out_<name>` field and the receiver drains its `net_in_<name>` field
+    /// every tick.
+    ///
+    /// With bincode serialization both fields hold `Bytes`, so the host can move a channel's
+    /// messages from one end to the other directly (e.g. with `std::mem::swap`). The bincode
+    /// deserializer expects each received item to be a transport `Result`, which an in-memory
+    /// field never fails, so the drained items are wrapped in an infallible `Ok`.
+    fn register_channel(
+        &mut self,
+        name: &str,
+        (from, from_tagged): (LocationKey, bool),
+        (to, to_tagged): (LocationKey, bool),
+        networking_info: &crate::networking::NetworkingInfo,
+        external_types: Option<(&syn::Type, &syn::Type)>,
+    ) -> (NetworkSink, syn::Expr) {
+        self.network_outputs
+            .entry(from)
+            .unwrap()
+            .or_default()
+            .push(EmbeddedNetworkPort::new(
+                name,
+                from_tagged,
+                external_types.map(|(i, _)| i),
+                to,
+                networking_info,
+            ));
+        self.network_inputs
+            .entry(to)
+            .unwrap()
+            .or_default()
+            .push(EmbeddedNetworkPort::new(
+                name,
+                to_tagged,
+                external_types.map(|(_, o)| o),
+                from,
+                networking_info,
+            ));
+
+        let out_field = network_out_field(name);
+        let in_field = network_in_field(name);
+        let source = if external_types.is_some() {
+            syn::parse_quote!(#in_field.drain(..))
+        } else {
+            syn::parse_quote!(#in_field.drain(..).map(::std::result::Result::<_, ::std::convert::Infallible>::Ok))
+        };
+        (
+            NetworkSink::ForEach(Box::new(syn::parse_quote!(|item| #out_field.push(item)))),
+            source,
+        )
+    }
+}
+
+/// The field of a location's I/O struct for its stream input `name`.
+pub(crate) fn input_field(name: &syn::Ident) -> syn::Ident {
+    quote::format_ident!("in_{}", name)
+}
+
+/// The field of a location's I/O struct for its output `name`.
+pub(crate) fn output_field(name: &syn::Ident) -> syn::Ident {
+    quote::format_ident!("out_{}", name)
+}
+
+/// The field of a location's I/O struct for the receiving end of its network channel `name`.
+fn network_in_field(name: &str) -> syn::Ident {
+    quote::format_ident!("net_in_{}", name)
+}
+
+/// The field of a location's I/O struct for the sending end of its network channel `name`.
+fn network_out_field(name: &str) -> syn::Ident {
+    quote::format_ident!("net_out_{}", name)
+}
+
+/// The field of a location's I/O struct for the membership events of the cluster whose
+/// generated function is `cluster_fn_name`.
+fn membership_field(cluster_fn_name: &str) -> syn::Ident {
+    quote::format_ident!("membership_{}", cluster_fn_name)
 }
 
 /// The ordering and retries of a stream crossing the boundary.
@@ -475,10 +575,11 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
 
     const SUPPORTS_EXTERNAL_SERIALIZATION: bool = true;
 
-    /// Embedded sending ends are the host's `FnMut(..)` callbacks (see
-    /// [`EmbeddedNetworkOutputChannel`](crate::compile::embedded_runtime::EmbeddedNetworkOutputChannel)),
-    /// which never pend, so the `*_sink_source` methods return them as [`NetworkSink::Callback`]s
-    /// (the binding hoisted into the generated function's prologue) rather than as `Sink`s.
+    /// Both ends of every embedded channel are fields of the dataflow's I/O struct (see
+    /// [`DeployFlow::generate_embedded`](super::deploy::DeployFlow::generate_embedded)), read and
+    /// written inside the tick closure, so sources are per-tick expressions.
+    const PER_TICK_SOURCES: bool = true;
+
     fn o2o_sink_source(
         env: &mut Self::InstantiateEnv,
         p1: &Self::Process,
@@ -492,36 +593,12 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
         let name = name.expect(
             "EmbeddedDeploy o2o networking requires a channel name. Use `TCP.name(\"my_channel\")` to provide one.",
         );
-
-        let sink_ident = syn::Ident::new(&format!("__network_out_{name}"), Span::call_site());
-        let source_ident = syn::Ident::new(&format!("__network_in_{name}"), Span::call_site());
-
-        env.network_outputs
-            .entry(p1.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                false,
-                external_types.map(|(i, _)| i),
-                p2.location_key,
-                networking_info,
-            ));
-        env.network_inputs
-            .entry(p2.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                false,
-                external_types.map(|(_, o)| o),
-                p1.location_key,
-                networking_info,
-            ));
-
-        (
-            NetworkSink::Callback(sink_ident),
-            syn::parse_quote!(#source_ident),
+        env.register_channel(
+            name,
+            (p1.location_key, false),
+            (p2.location_key, false),
+            networking_info,
+            external_types,
         )
     }
 
@@ -545,33 +622,12 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
         external_types: Option<(&syn::Type, &syn::Type)>,
     ) -> (NetworkSink, syn::Expr) {
         let name = name.expect("EmbeddedDeploy o2m networking requires a channel name.");
-        let sink_ident = syn::Ident::new(&format!("__network_out_{name}"), Span::call_site());
-        let source_ident = syn::Ident::new(&format!("__network_in_{name}"), Span::call_site());
-        env.network_outputs
-            .entry(p1.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                true,
-                external_types.map(|(i, _)| i),
-                c2.location_key,
-                networking_info,
-            ));
-        env.network_inputs
-            .entry(c2.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                false,
-                external_types.map(|(_, o)| o),
-                p1.location_key,
-                networking_info,
-            ));
-        (
-            NetworkSink::Callback(sink_ident),
-            syn::parse_quote!(#source_ident),
+        env.register_channel(
+            name,
+            (p1.location_key, true),
+            (c2.location_key, false),
+            networking_info,
+            external_types,
         )
     }
 
@@ -595,33 +651,12 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
         external_types: Option<(&syn::Type, &syn::Type)>,
     ) -> (NetworkSink, syn::Expr) {
         let name = name.expect("EmbeddedDeploy m2o networking requires a channel name.");
-        let sink_ident = syn::Ident::new(&format!("__network_out_{name}"), Span::call_site());
-        let source_ident = syn::Ident::new(&format!("__network_in_{name}"), Span::call_site());
-        env.network_outputs
-            .entry(c1.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                false,
-                external_types.map(|(i, _)| i),
-                p2.location_key,
-                networking_info,
-            ));
-        env.network_inputs
-            .entry(p2.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                true,
-                external_types.map(|(_, o)| o),
-                c1.location_key,
-                networking_info,
-            ));
-        (
-            NetworkSink::Callback(sink_ident),
-            syn::parse_quote!(#source_ident),
+        env.register_channel(
+            name,
+            (c1.location_key, false),
+            (p2.location_key, true),
+            networking_info,
+            external_types,
         )
     }
 
@@ -645,33 +680,12 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
         external_types: Option<(&syn::Type, &syn::Type)>,
     ) -> (NetworkSink, syn::Expr) {
         let name = name.expect("EmbeddedDeploy m2m networking requires a channel name.");
-        let sink_ident = syn::Ident::new(&format!("__network_out_{name}"), Span::call_site());
-        let source_ident = syn::Ident::new(&format!("__network_in_{name}"), Span::call_site());
-        env.network_outputs
-            .entry(c1.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                true,
-                external_types.map(|(i, _)| i),
-                c2.location_key,
-                networking_info,
-            ));
-        env.network_inputs
-            .entry(c2.location_key)
-            .unwrap()
-            .or_default()
-            .push(EmbeddedNetworkPort::new(
-                name,
-                true,
-                external_types.map(|(_, o)| o),
-                c1.location_key,
-                networking_info,
-            ));
-        (
-            NetworkSink::Callback(sink_ident),
-            syn::parse_quote!(#source_ident),
+        env.register_channel(
+            name,
+            (c1.location_key, true),
+            (c2.location_key, true),
+            networking_info,
+            external_types,
         )
     }
 
@@ -755,15 +769,13 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
             _ => panic!("cluster_membership_stream target must be a cluster"),
         };
         let vec = env.membership_streams.entry(at_key).unwrap().or_default();
-        let idx = if let Some(pos) = vec.iter().position(|k| *k == cluster_key) {
-            pos
-        } else {
+        if !vec.contains(&cluster_key) {
             vec.push(cluster_key);
-            vec.len() - 1
-        };
+        }
 
-        let ident = quote::format_ident!("__membership_{}", idx);
-        syn::parse_quote!(#ident)
+        // The cluster's field of the I/O struct, drained every tick.
+        let field = membership_field(&env.fn_names[cluster_key]);
+        syn::parse_quote!(#field.drain(..))
     }
 
     fn register_embedded_stream_input(
@@ -812,18 +824,17 @@ impl<'a> Deploy<'a> for EmbeddedDeploy {
     }
 }
 
-/// The generated pieces for one direction of a location's network channels: the
-/// `EmbeddedNetworkIn` or `EmbeddedNetworkOut` struct, its module of marker types, and the
-/// function parameter. Both directions are generated the same way, one piece per port.
+/// The generated pieces for one direction of a location's network channels: their fields of the
+/// I/O struct and their module of marker types. Both directions are generated the same way, one
+/// field per port.
 struct NetworkPortTokens {
+    /// Each port's field of the I/O struct (`net_in_<name>` / `net_out_<name>`).
     fields: Vec<syn::Ident>,
     field_docs: Vec<String>,
-    /// Each field's type: `EmbeddedNetworkInputChannel<Marker, S>` (receiving) or `EmbeddedNetworkOutputChannel<Marker, F>`
-    /// (sending), for the port's marker type (which carries its stream's guarantees and the
-    /// channel's configuration) and generic parameter.
+    /// Each field's type: `EmbeddedNetworkInputChannel<Marker, Vec<Item>>` (receiving) or
+    /// `EmbeddedNetworkOutputChannel<Marker, Vec<Item>>` (sending), for the port's marker type
+    /// (which carries its stream's guarantees and the channel's configuration).
     field_types: Vec<proc_macro2::TokenStream>,
-    generics: Vec<syn::Ident>,
-    items: Vec<proc_macro2::TokenStream>,
     marker_defs: Vec<proc_macro2::TokenStream>,
 }
 
@@ -832,52 +843,10 @@ impl NetworkPortTokens {
         ports: &[EmbeddedNetworkPort],
         boundary: &BoundaryGuarantees,
         fn_names: &SparseSecondaryMap<LocationKey, &str>,
-        generic_prefix: &str,
         sending: bool,
         item: impl Fn(&EmbeddedNetworkPort) -> proc_macro2::TokenStream,
     ) -> Self {
         let root = crate::staging_util::get_this_crate();
-        let items: Vec<proc_macro2::TokenStream> = ports.iter().map(&item).collect();
-        // Each port's field, which its marker type is named after.
-        let fields: Vec<syn::Ident> = ports
-            .iter()
-            .map(|port| syn::Ident::new(&port.name, Span::call_site()))
-            .collect();
-        let mut marker_defs = Vec::with_capacity(ports.len());
-        let mut field_docs = Vec::with_capacity(ports.len());
-        for (port, marker) in ports.iter().zip(&fields) {
-            let name = &port.name;
-            let peer = fn_names[port.peer];
-            let channel = boundary.network(name);
-            let guarantees = if sending {
-                &channel.sent
-            } else {
-                &channel.received
-            };
-            let doc = format!(
-                "The `{name}` channel's end at this location; its other end is at `{peer}`.\n\n{}",
-                network_end_doc(port, guarantees, sending)
-            );
-            let marker_def = marker_def(&root, marker, &doc, guarantees);
-            let (transport, serialization) = (&port.transport, &port.serialization);
-            marker_defs.push(quote! {
-                #marker_def
-
-                impl #root::compile::embedded_runtime::EmbeddedNetworkChannel for #marker {
-                    type Transport = #transport;
-                    type Serialization = #serialization;
-                }
-            });
-            let (action, module) = if sending {
-                (format!("Sends on `{name}` to `{peer}`"), "outgoing")
-            } else {
-                (format!("Receives `{name}` from `{peer}`"), "incoming")
-            };
-            field_docs.push(format!("{action} (marker type: [`{module}::{marker}`])."));
-        }
-        let generics: Vec<syn::Ident> = (0..ports.len())
-            .map(|i| quote::format_ident!("{}{}", generic_prefix, i))
-            .collect();
         let module = syn::Ident::new(
             if sending { "outgoing" } else { "incoming" },
             Span::call_site(),
@@ -890,19 +859,59 @@ impl NetworkPortTokens {
         } else {
             quote! { #root::compile::embedded_runtime::EmbeddedNetworkInputChannel }
         };
-        let field_types = fields
-            .iter()
-            .zip(&generics)
-            .map(|(marker, generic)| quote! { #wrapper<#module::#marker, #generic> })
-            .collect();
-        NetworkPortTokens {
-            fields,
-            field_docs,
-            field_types,
-            generics,
-            items,
-            marker_defs,
+        let mut tokens = NetworkPortTokens {
+            fields: Vec::with_capacity(ports.len()),
+            field_docs: Vec::with_capacity(ports.len()),
+            field_types: Vec::with_capacity(ports.len()),
+            marker_defs: Vec::with_capacity(ports.len()),
+        };
+        for port in ports {
+            let name = &port.name;
+            // Each port's marker type is named after its channel.
+            let marker = syn::Ident::new(name, Span::call_site());
+            let peer = fn_names[port.peer];
+            let channel = boundary.network(name);
+            let guarantees = if sending {
+                &channel.sent
+            } else {
+                &channel.received
+            };
+            let doc = format!(
+                "The `{name}` channel's end at this location; its other end is at `{peer}`.\n\n{}",
+                network_end_doc(port, guarantees, sending)
+            );
+            let marker_def = marker_def(&root, &marker, &doc, guarantees);
+            let (transport, serialization) = (&port.transport, &port.serialization);
+            tokens.marker_defs.push(quote! {
+                #marker_def
+
+                impl #root::compile::embedded_runtime::EmbeddedNetworkChannel for #marker {
+                    type Transport = #transport;
+                    type Serialization = #serialization;
+                }
+            });
+            tokens.field_docs.push(if sending {
+                format!(
+                    "Messages sent on `{name}` to `{peer}` (marker type: [`outgoing::{marker}`]). \
+                     The dataflow appends to it every tick; deliver and drain it between ticks."
+                )
+            } else {
+                format!(
+                    "Messages received on `{name}` from `{peer}` (marker type: \
+                     [`incoming::{marker}`]). The dataflow drains it every tick."
+                )
+            });
+            let item = item(port);
+            tokens
+                .field_types
+                .push(quote! { #wrapper<#module::#marker, ::std::vec::Vec<#item>> });
+            tokens.fields.push(if sending {
+                network_out_field(name)
+            } else {
+                network_in_field(name)
+            });
         }
+        tokens
     }
 }
 
@@ -1030,11 +1039,18 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
     ///
     /// Each generated function has the signature:
     /// ```ignore
-    /// pub fn <fn_name>() -> dfir_rs::scheduled::graph::Dfir<'static>
+    /// pub fn <fn_name>(
+    ///     /* `__cluster_self_id: Id`, if the cluster reads its own ID, */
+    ///     /* `__singletons: <fn_name>::EmbeddedSingletons`, if it has singleton inputs, */
+    ///     __io: <fn_name>::EmbeddedIo,
+    /// ) -> Dfir<impl TickClosureBoth<Metrics = .., Io = <fn_name>::EmbeddedIo>>
     /// ```
-    /// where `fn_name` is the `String` passed to `with_process` / `with_cluster`.
+    /// where `fn_name` is the `String` passed to `with_process` / `with_cluster`, and the module
+    /// `<fn_name>` holds the location's `EmbeddedIo` struct and marker types (see the
+    /// [module docs](self)).
     ///
-    /// The returned `Dfir` can be manually executed by the caller.
+    /// The returned `Dfir` owns the I/O struct and can be manually executed by the caller: fill
+    /// its inputs via `Dfir::io_mut`, run a tick, and drain its outputs.
     ///
     /// Uses the default [`EmbeddedCodegenOptions`]; see
     /// [`Self::generate_embedded_with_options`] to customize them.
@@ -1069,8 +1085,22 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
         crate_name: &str,
         codegen_options: &EmbeddedCodegenOptions,
     ) -> syn::File {
+        // Every location's function name, which also names fields of the I/O structs of the
+        // locations connected to it (see `membership_field`).
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "collected into a map, so the iteration order does not matter"
+        )]
+        let all_fn_names: SparseSecondaryMap<LocationKey, String> = self
+            .processes
+            .iter()
+            .chain(self.clusters.iter())
+            .chain(self.externals.iter())
+            .map(|(k, node)| (k, node.fn_name.clone()))
+            .collect();
         let mut env = EmbeddedInstantiateEnv {
             boundary: BoundaryGuarantees::collect(&mut self.ir),
+            fn_names: all_fn_names,
             ..Default::default()
         };
         let compiled = self.compile_internal(&mut env);
@@ -1087,16 +1117,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
         // Build a map from location key to fn_name for lookups.
         let fn_names: SparseSecondaryMap<LocationKey, &str> = location_keys
             .iter()
-            .map(|&k| {
-                let name = self
-                    .processes
-                    .get(k)
-                    .map(|n| n.fn_name.as_str())
-                    .or_else(|| self.clusters.get(k).map(|n| n.fn_name.as_str()))
-                    .or_else(|| self.externals.get(k).map(|n| n.fn_name.as_str()))
-                    .expect("location key not found in any node map");
-                (k, name)
-            })
+            .map(|&k| (k, env.fn_names[k].as_str()))
             .collect();
 
         for location_key in location_keys {
@@ -1121,6 +1142,260 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
             let mut loc_outputs = env.outputs.get(location_key).cloned().unwrap_or_default();
             loc_outputs.sort_by(|a, b| a.ident.cmp(&b.ident));
 
+            let mut loc_singleton_inputs = env
+                .singleton_inputs
+                .get(location_key)
+                .cloned()
+                .unwrap_or_default();
+            loc_singleton_inputs.sort_by(|a, b| a.0.cmp(&b.0));
+
+            // --- Build module items (marker types, I/O struct) and the function's parameters ---
+            let mut mod_items: Vec<proc_macro2::TokenStream> = Vec::new();
+            let mut params: Vec<proc_macro2::TokenStream> = Vec::new();
+            let mut extra_destructure: Vec<proc_macro2::TokenStream> = Vec::new();
+
+            // The fields of the location's I/O struct, in order: each field's name, docs and type.
+            let mut io_fields: Vec<syn::Ident> = Vec::new();
+            let mut io_field_docs: Vec<String> = Vec::new();
+            let mut io_field_types: Vec<proc_macro2::TokenStream> = Vec::new();
+
+            // For cluster locations whose code reads their own member ID, add a self_id parameter.
+            if self.clusters.contains_key(location_key)
+                && self.clusters_reading_self_id.contains(&location_key)
+            {
+                let id_type = &self.cluster_id_types[location_key];
+                params.push(quote! {
+                    __cluster_self_id: #id_type
+                });
+                // Alias to the name the generated DFIR code expects.
+                let self_id_ident = syn::Ident::new(
+                    &format!("__hydro_lang_cluster_self_id_{}", location_key),
+                    Span::call_site(),
+                );
+                extra_destructure.push(quote! {
+                    let #self_id_ident = __cluster_self_id;
+                });
+            }
+
+            // Singleton inputs: plain values, passed once when the dataflow is built (they are
+            // read in its prologue, not every tick), in one struct with a field per singleton.
+            if !loc_singleton_inputs.is_empty() {
+                let fields = loc_singleton_inputs.iter().map(|(ident, element_type)| {
+                    let doc = format!("The value of the `{ident}` singleton input.");
+                    quote! {
+                        #[doc = #doc]
+                        pub #ident: #element_type
+                    }
+                });
+                mod_items.push(quote! {
+                    /// The singleton inputs, each a plain value read once when the dataflow is
+                    /// built.
+                    pub struct EmbeddedSingletons {
+                        #(#fields),*
+                    }
+                });
+                params.push(quote! { __singletons: #fn_ident::EmbeddedSingletons });
+                for (ident, _) in &loc_singleton_inputs {
+                    extra_destructure.push(quote! { let #ident = __singletons.#ident; });
+                }
+            }
+
+            // Stream inputs: one `in_<name>` field each, which the dataflow drains every tick.
+            // Every stream input must promise what its `embedded_input` declared, which its
+            // marker's guarantees state.
+            if !loc_inputs.is_empty() {
+                let mut marker_defs = Vec::with_capacity(loc_inputs.len());
+                for input in &loc_inputs {
+                    let ident = &input.ident;
+                    let element_type = &input.element_type;
+                    let guarantees = env.boundary.input(location_key, ident);
+                    marker_defs.push(marker_def(
+                        &root,
+                        ident,
+                        &format!(
+                            "The `{ident}` stream input.\n\n{}",
+                            promise_doc(&guarantees, "EmbeddedInputChannel")
+                        ),
+                        &guarantees,
+                    ));
+                    io_fields.push(input_field(ident));
+                    io_field_docs.push(format!(
+                        "The `{ident}` stream input (marker type: [`inputs::{ident}`]). The \
+                         dataflow drains it every tick."
+                    ));
+                    io_field_types.push(quote! {
+                        #root::compile::embedded_runtime::EmbeddedInputChannel<inputs::#ident, ::std::vec::Vec<#element_type>>
+                    });
+                }
+                mod_items.push(quote! {
+                    /// Marker types for each stream input, describing each `in_*` field of
+                    /// `EmbeddedIo`.
+                    pub mod inputs {
+                        use super::*;
+                        #(#marker_defs)*
+                    }
+                });
+            }
+
+            // Outputs: one `out_<name>` field each, which the dataflow appends to every tick,
+            // over a marker whose guarantees are what the output stream provides, which the
+            // host's acknowledgements must cover.
+            if !loc_outputs.is_empty() {
+                let mut marker_defs = Vec::with_capacity(loc_outputs.len());
+                for output in &loc_outputs {
+                    let ident = &output.ident;
+                    let element_type = &output.element_type;
+                    let guarantees = env.boundary.output(location_key, ident);
+                    marker_defs.push(marker_def(
+                        &root,
+                        ident,
+                        &format!("The `{ident}` output.\n\n{}", acknowledge_doc(&guarantees)),
+                        &guarantees,
+                    ));
+                    io_fields.push(output_field(ident));
+                    io_field_docs.push(format!(
+                        "The `{ident}` output (marker type: [`outputs::{ident}`]). The dataflow \
+                         appends to it every tick; drain it between ticks."
+                    ));
+                    io_field_types.push(quote! {
+                        #root::compile::embedded_runtime::EmbeddedOutputChannel<outputs::#ident, ::std::vec::Vec<#element_type>>
+                    });
+                }
+                mod_items.push(quote! {
+                    /// Marker types for each output, describing each `out_*` field of
+                    /// `EmbeddedIo`.
+                    pub mod outputs {
+                        use super::*;
+                        #(#marker_defs)*
+                    }
+                });
+            }
+
+            // Cluster membership: one `membership_<cluster>` field per cluster whose membership
+            // this location reads, which the dataflow drains every tick.
+            if let Some(loc_memberships) = env.membership_streams.get(location_key) {
+                let mut loc_memberships = loc_memberships.clone();
+                loc_memberships.sort_by_key(|k| fn_names[*k]);
+                // Each member's events, in the order they happened, each once.
+                let mem_guarantees = EmbeddedStreamGuarantees {
+                    order: crate::compile::ir::StreamOrder::TotalOrder,
+                    retry: crate::compile::ir::StreamRetry::ExactlyOnce,
+                };
+                let mut marker_defs = Vec::with_capacity(loc_memberships.len());
+                for cluster_key in &loc_memberships {
+                    let cluster_fn_name = fn_names[*cluster_key];
+                    let marker = syn::Ident::new(cluster_fn_name, Span::call_site());
+                    let id_type = &self.cluster_id_types[*cluster_key];
+                    marker_defs.push(marker_def(
+                        &root,
+                        &marker,
+                        &format!(
+                            "The membership stream of the `{marker}` cluster.\n\n{}",
+                            promise_doc(&mem_guarantees, "EmbeddedInputChannel")
+                        ),
+                        &mem_guarantees,
+                    ));
+                    io_fields.push(membership_field(cluster_fn_name));
+                    io_field_docs.push(format!(
+                        "Each `{marker}` member's `Joined` / `Left` events (marker type: \
+                         [`membership::{marker}`]). The dataflow drains it every tick."
+                    ));
+                    io_field_types.push(quote! {
+                        #root::compile::embedded_runtime::EmbeddedInputChannel<
+                            membership::#marker,
+                            ::std::vec::Vec<(#id_type, #root::location::MembershipEvent)>,
+                        >
+                    });
+                }
+                mod_items.push(quote! {
+                    /// Marker types for each membership stream, describing each
+                    /// `membership_*` field of `EmbeddedIo`.
+                    pub mod membership {
+                        use super::*;
+                        #(#marker_defs)*
+                    }
+                });
+            }
+
+            // Network inputs: one `net_in_<name>` field per incoming channel, plus a marker type
+            // per channel describing it.
+            if let Some(mut ports) = env.network_inputs.remove(location_key) {
+                ports.sort_by(|a, b| a.name.cmp(&b.name));
+                let channels =
+                    NetworkPortTokens::new(&ports, &env.boundary, &fn_names, false, |port| {
+                        // Bincode channels carry the serialized `Bytes` (as sent, so the host
+                        // can move them from one end to the other directly); embedded
+                        // (external) serialization delivers the raw payload.
+                        let payload = port.external_type.as_ref().map_or_else(
+                            || quote! { #root::runtime_support::dfir_rs::bytes::Bytes },
+                            |ty| quote! { #ty },
+                        );
+                        if port.is_tagged {
+                            let id_type = &self.cluster_id_types[port.peer];
+                            quote! { (#id_type, #payload) }
+                        } else {
+                            payload
+                        }
+                    });
+                let marker_defs = &channels.marker_defs;
+                io_fields.extend(channels.fields);
+                io_field_docs.extend(channels.field_docs);
+                io_field_types.extend(channels.field_types);
+                mod_items.push(quote! {
+                    /// Marker types for the receiving end of each of this location's incoming
+                    /// channels, describing each `net_in_*` field of `EmbeddedIo`.
+                    pub mod incoming {
+                        use super::*;
+                        #(#marker_defs)*
+                    }
+                });
+            }
+
+            // Network outputs: one `net_out_<name>` field per outgoing channel, plus a marker
+            // type per channel describing it.
+            if let Some(mut ports) = env.network_outputs.remove(location_key) {
+                ports.sort_by(|a, b| a.name.cmp(&b.name));
+                let channels =
+                    NetworkPortTokens::new(&ports, &env.boundary, &fn_names, true, |port| {
+                        let payload = port.external_type.as_ref().map_or_else(
+                            || quote! { #root::runtime_support::dfir_rs::bytes::Bytes },
+                            |ty| quote! { #ty },
+                        );
+                        if port.is_tagged {
+                            let id_type = &self.cluster_id_types[port.peer];
+                            quote! { (#id_type, #payload) }
+                        } else {
+                            payload
+                        }
+                    });
+                let marker_defs = &channels.marker_defs;
+                io_fields.extend(channels.fields);
+                io_field_docs.extend(channels.field_docs);
+                io_field_types.extend(channels.field_types);
+                mod_items.push(quote! {
+                    /// Marker types for the sending end of each of this location's outgoing
+                    /// channels, describing each `net_out_*` field of `EmbeddedIo`.
+                    pub mod outgoing {
+                        use super::*;
+                        #(#marker_defs)*
+                    }
+                });
+            }
+
+            // The I/O struct, owned by the dataflow's `Context` and read / written inside the
+            // tick closure. The host reaches it between ticks via `Dfir::io` / `Dfir::io_mut`.
+            mod_items.push(quote! {
+                /// Every stream crossing this location's boundary, as a field: the dataflow
+                /// drains the `in_*`, `net_in_*` and `membership_*` fields and appends to the
+                /// `out_*` and `net_out_*` fields on every tick. The returned `Dfir` owns it;
+                /// reach it between ticks with `Dfir::io` / `Dfir::io_mut`. Filling it does not
+                /// schedule a tick: run one with `Dfir::run_tick_sync` (or the other runners).
+                pub struct EmbeddedIo {
+                    #(#[doc = #io_field_docs] pub #io_fields: #io_field_types),*
+                }
+            });
+            params.push(quote! { __io: #fn_ident::EmbeddedIo });
+
             let mut diagnostics = Diagnostics::new();
             // `as_code_options` is sparse: it only has entries for locations where a sidecar
             // edited the options. Locations without sidecars fall back to the defaults.
@@ -1139,6 +1414,13 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
             // introspection / debugging of hand-written DFIR; embedded Hydro programs have no use
             // for them, and they are large opaque string literals.
             as_code_options.exclude_meta = true;
+            // The dataflow's `Context` owns the I/O struct; each tick binds its fields as
+            // `&mut` locals, which the operators emitted for the boundary read and write.
+            as_code_options.tick_io = Some(dfir_lang::graph::TickIo {
+                path: syn::parse_quote!(#fn_ident::EmbeddedIo),
+                fields: io_fields,
+                init: syn::parse_quote!(__io),
+            });
             let dfir_tokens = graph
                 .as_code_with_options(
                     &quote! { __root_dfir_rs },
@@ -1148,411 +1430,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 )
                 .expect("DFIR inline code generation failed with diagnostics.");
 
-            // --- Build module items (cluster info, output struct, network structs) ---
-            let mut mod_items: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut extra_fn_generics: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut cluster_params: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut output_params: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut net_out_params: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut net_in_params: Vec<proc_macro2::TokenStream> = Vec::new();
-            let mut extra_destructure: Vec<proc_macro2::TokenStream> = Vec::new();
-
-            // For cluster locations whose code reads their own member ID, add a self_id parameter.
-            if self.clusters.contains_key(location_key)
-                && self.clusters_reading_self_id.contains(&location_key)
-            {
-                let id_type = &self.cluster_id_types[location_key];
-                cluster_params.push(quote! {
-                    __cluster_self_id: #id_type
-                });
-                // Alias to the name the generated DFIR code expects.
-                let self_id_ident = syn::Ident::new(
-                    &format!("__hydro_lang_cluster_self_id_{}", location_key),
-                    Span::call_site(),
-                );
-                extra_destructure.push(quote! {
-                    let #self_id_ident = __cluster_self_id;
-                });
-            }
-
-            // For any location that needs cluster membership streams, add parameters.
-            if let Some(loc_memberships) = env.membership_streams.get(location_key) {
-                let membership_struct_ident =
-                    syn::Ident::new("EmbeddedMembershipStreams", Span::call_site());
-
-                let mem_generic_idents: Vec<syn::Ident> = loc_memberships
-                    .iter()
-                    .enumerate()
-                    .map(|(i, _)| quote::format_ident!("__Mem{}", i))
-                    .collect();
-
-                let mem_field_names: Vec<syn::Ident> = loc_memberships
-                    .iter()
-                    .map(|k| {
-                        let cluster_fn_name = fn_names[*k];
-                        syn::Ident::new(cluster_fn_name, Span::call_site())
-                    })
-                    .collect();
-
-                let mem_items: Vec<proc_macro2::TokenStream> = loc_memberships
-                    .iter()
-                    .map(|k| {
-                        let id_type = &self.cluster_id_types[*k];
-                        quote! { (#id_type, #root::location::MembershipEvent) }
-                    })
-                    .collect();
-                // Each member's events, in the order they happened, each once.
-                let mem_guarantees = EmbeddedStreamGuarantees {
-                    order: crate::compile::ir::StreamOrder::TotalOrder,
-                    retry: crate::compile::ir::StreamRetry::ExactlyOnce,
-                };
-                let mem_marker_defs = mem_field_names.iter().map(|field| {
-                    marker_def(
-                        &root,
-                        field,
-                        &format!(
-                            "The membership stream of the `{field}` cluster.\n\n{}",
-                            promise_doc(&mem_guarantees, "EmbeddedInputChannel")
-                        ),
-                        &mem_guarantees,
-                    )
-                });
-
-                let struct_fields: Vec<proc_macro2::TokenStream> = mem_field_names
-                    .iter()
-                    .zip(mem_generic_idents.iter())
-                    .map(|(field, generic)| {
-                        let doc = format!(
-                            "Each member's `Joined` / `Left` events (marker type: [`membership::{field}`])."
-                        );
-                        quote! {
-                            #[doc = #doc]
-                            pub #field: #root::compile::embedded_runtime::EmbeddedInputChannel<membership::#field, #generic>
-                        }
-                    })
-                    .collect();
-
-                let struct_generics: Vec<proc_macro2::TokenStream> = mem_generic_idents
-                    .iter()
-                    .zip(&mem_items)
-                    .map(|(generic, mem_item)| quote! { #generic: __root_dfir_rs::futures::Stream<Item = #mem_item> + Unpin })
-                    .collect();
-
-                for (generic, mem_item) in mem_generic_idents.iter().zip(&mem_items) {
-                    extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #mem_item> + Unpin },
-                    );
-                }
-
-                cluster_params.push(quote! {
-                    __membership: #fn_ident::#membership_struct_ident<#(#mem_generic_idents),*>
-                });
-
-                for (i, field) in mem_field_names.iter().enumerate() {
-                    let var_ident =
-                        syn::Ident::new(&format!("__membership_{}", i), Span::call_site());
-                    extra_destructure.push(quote! {
-                        let #var_ident = __membership.#field.into_inner();
-                    });
-                }
-
-                mod_items.push(quote! {
-                    pub struct #membership_struct_ident<#(#struct_generics),*> {
-                        #(#struct_fields),*
-                    }
-
-                    /// Marker types for each membership stream, describing each field of
-                    /// `EmbeddedMembershipStreams`.
-                    pub mod membership {
-                        use super::*;
-                        #(#mem_marker_defs)*
-                    }
-                });
-            }
-
-            // Embedded inputs, passed by value in one struct with a named field per input: a
-            // `Stream` for each stream input and a plain value for each singleton input.
-            let mut loc_singleton_inputs = env
-                .singleton_inputs
-                .get(location_key)
-                .cloned()
-                .unwrap_or_default();
-            loc_singleton_inputs.sort_by(|a, b| a.0.cmp(&b.0));
-
-            let mut input_params: Vec<proc_macro2::TokenStream> = Vec::new();
-            if !loc_inputs.is_empty() || !loc_singleton_inputs.is_empty() {
-                let input_struct_ident = syn::Ident::new("EmbeddedInputs", Span::call_site());
-
-                let input_generic_idents: Vec<syn::Ident> = loc_inputs
-                    .iter()
-                    .enumerate()
-                    .map(|(i, _)| quote::format_ident!("__In{}", i))
-                    .collect();
-
-                // Every stream input must promise what its `embedded_input` declared, which its
-                // marker's guarantees state.
-                let input_marker_defs: Vec<proc_macro2::TokenStream> = loc_inputs
-                    .iter()
-                    .map(|input| {
-                        let guarantees = env.boundary.input(location_key, &input.ident);
-                        marker_def(
-                            &root,
-                            &input.ident,
-                            &format!(
-                                "The `{}` stream input.\n\n{}",
-                                input.ident,
-                                promise_doc(&guarantees, "EmbeddedInputChannel")
-                            ),
-                            &guarantees,
-                        )
-                    })
-                    .collect();
-
-                let struct_fields: Vec<proc_macro2::TokenStream> = loc_inputs
-                    .iter()
-                    .zip(input_generic_idents.iter())
-                    .map(|(input, generic)| {
-                        let ident = &input.ident;
-                        let doc =
-                            format!("The `{ident}` stream input (marker type: [`inputs::{ident}`]).");
-                        quote! {
-                            #[doc = #doc]
-                            pub #ident: #root::compile::embedded_runtime::EmbeddedInputChannel<inputs::#ident, #generic>
-                        }
-                    })
-                    .chain(
-                        loc_singleton_inputs
-                            .iter()
-                            .map(|(ident, element_type)| quote! { pub #ident: #element_type }),
-                    )
-                    .collect();
-
-                let struct_generics: Vec<proc_macro2::TokenStream> = loc_inputs
-                    .iter()
-                    .zip(input_generic_idents.iter())
-                    .map(|(input, generic)| {
-                        let element_type = &input.element_type;
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #element_type> + Unpin }
-                    })
-                    .collect();
-
-                for (input, generic) in loc_inputs.iter().zip(input_generic_idents.iter()) {
-                    let element_type = &input.element_type;
-                    extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #element_type> + Unpin },
-                    );
-                }
-
-                input_params.push(quote! {
-                    __inputs: #fn_ident::#input_struct_ident<#(#input_generic_idents),*>
-                });
-
-                for input in &loc_inputs {
-                    let ident = &input.ident;
-                    extra_destructure.push(quote! { let #ident = __inputs.#ident.into_inner(); });
-                }
-                for (ident, _) in &loc_singleton_inputs {
-                    extra_destructure.push(quote! { let #ident = __inputs.#ident; });
-                }
-
-                let input_markers_mod = (!input_marker_defs.is_empty()).then(|| {
-                    quote! {
-                        /// Marker types for each stream input, describing each stream field of
-                        /// `EmbeddedInputs`.
-                        pub mod inputs {
-                            use super::*;
-                            #(#input_marker_defs)*
-                        }
-                    }
-                });
-                mod_items.push(quote! {
-                    pub struct #input_struct_ident<#(#struct_generics),*> {
-                        #(#struct_fields),*
-                    }
-
-                    #input_markers_mod
-                });
-            }
-
-            // Embedded outputs: one `EmbeddedOutputChannel` sink per output, over a marker whose guarantees
-            // are what the output stream provides, which the host's acknowledgements must cover.
-            if !loc_outputs.is_empty() {
-                let output_struct_ident = syn::Ident::new("EmbeddedOutputs", Span::call_site());
-
-                let mut struct_generics: Vec<proc_macro2::TokenStream> = Vec::new();
-                let mut struct_fields: Vec<proc_macro2::TokenStream> = Vec::new();
-                let mut generics: Vec<syn::Ident> = Vec::new();
-                let mut marker_defs: Vec<proc_macro2::TokenStream> = Vec::new();
-                for (i, output) in loc_outputs.iter().enumerate() {
-                    let ident = &output.ident;
-                    let element_type = &output.element_type;
-                    let generic = quote::format_ident!("__Out{}", i);
-                    let guarantees = env.boundary.output(location_key, ident);
-                    marker_defs.push(marker_def(
-                        &root,
-                        ident,
-                        &format!("The `{ident}` output.\n\n{}", acknowledge_doc(&guarantees)),
-                        &guarantees,
-                    ));
-                    let doc = format!("The `{ident}` output (marker type: [`outputs::{ident}`]).");
-                    let sink_bound = quote! { FnMut(#element_type) };
-                    struct_generics.push(quote! { #generic: #sink_bound });
-                    extra_fn_generics.push(quote! { #generic: #sink_bound });
-                    struct_fields.push(quote! {
-                        #[doc = #doc]
-                        pub #ident: #root::compile::embedded_runtime::EmbeddedOutputChannel<outputs::#ident, #generic>
-                    });
-                    generics.push(generic);
-                    extra_destructure
-                        .push(quote! { let mut #ident = __outputs.#ident.into_inner(); });
-                }
-
-                output_params.push(quote! {
-                    __outputs: #fn_ident::#output_struct_ident<#(#generics),*>
-                });
-
-                mod_items.push(quote! {
-                    pub struct #output_struct_ident<#(#struct_generics),*> {
-                        #(#struct_fields),*
-                    }
-
-                    /// Marker types for each output, describing each field of `EmbeddedOutputs`.
-                    pub mod outputs {
-                        use super::*;
-                        #(#marker_defs)*
-                    }
-                });
-            }
-
-            // Network outputs (sinks), plus a marker type per channel describing it.
-            if let Some(mut ports) = env.network_outputs.remove(location_key) {
-                ports.sort_by(|a, b| a.name.cmp(&b.name));
-                let channels = NetworkPortTokens::new(
-                    &ports,
-                    &env.boundary,
-                    &fn_names,
-                    "__NetOut",
-                    true,
-                    |port| {
-                        let payload = if let Some(ty) = &port.external_type {
-                            quote! { #ty }
-                        } else {
-                            quote! { #root::runtime_support::dfir_rs::bytes::Bytes }
-                        };
-                        if port.is_tagged {
-                            let id_type = &self.cluster_id_types[port.peer];
-                            quote! { (#id_type, #payload) }
-                        } else {
-                            payload
-                        }
-                    },
-                );
-                let NetworkPortTokens {
-                    fields,
-                    field_docs,
-                    field_types,
-                    generics,
-                    items,
-                    marker_defs,
-                } = &channels;
-
-                for (generic, item) in generics.iter().zip(items) {
-                    extra_fn_generics.push(quote! { #generic: FnMut(#item) });
-                }
-
-                net_out_params.push(quote! {
-                    __network_out: #fn_ident::EmbeddedNetworkOut<#(#generics),*>
-                });
-
-                for (port, field) in ports.iter().zip(fields) {
-                    let var_ident =
-                        syn::Ident::new(&format!("__network_out_{}", port.name), Span::call_site());
-                    extra_destructure
-                        .push(quote! { let mut #var_ident = __network_out.#field.into_inner(); });
-                }
-
-                mod_items.push(quote! {
-                    pub struct EmbeddedNetworkOut<#(#generics: FnMut(#items)),*> {
-                        #(#[doc = #field_docs] pub #fields: #field_types),*
-                    }
-
-                    /// Marker types for the sending end of each of this location's outgoing
-                    /// channels, describing each field of `EmbeddedNetworkOut`.
-                    pub mod outgoing {
-                        use super::*;
-                        #(#marker_defs)*
-                    }
-                });
-            }
-
-            // Network inputs (Stream sources), plus a marker type per channel describing it.
-            if let Some(mut ports) = env.network_inputs.remove(location_key) {
-                ports.sort_by(|a, b| a.name.cmp(&b.name));
-                let channels = NetworkPortTokens::new(
-                    &ports,
-                    &env.boundary,
-                    &fn_names,
-                    "__NetIn",
-                    false,
-                    |port| {
-                        // With embedded (external) serialization, the raw payload is delivered
-                        // directly, with no transport `Result` wrapper.
-                        let id_type = port.is_tagged.then(|| &self.cluster_id_types[port.peer]);
-                        match (&port.external_type, id_type) {
-                            (Some(ty), Some(id_type)) => {
-                                quote! { (#id_type, #ty) }
-                            }
-                            (Some(ty), None) => quote! { #ty },
-                            (None, Some(id_type)) => {
-                                quote! { Result<(#id_type, __root_dfir_rs::bytes::BytesMut), std::io::Error> }
-                            }
-                            (None, None) => {
-                                quote! { Result<__root_dfir_rs::bytes::BytesMut, std::io::Error> }
-                            }
-                        }
-                    },
-                );
-                let NetworkPortTokens {
-                    fields,
-                    field_docs,
-                    field_types,
-                    generics,
-                    items,
-                    marker_defs,
-                } = &channels;
-
-                for (generic, item) in generics.iter().zip(items) {
-                    extra_fn_generics.push(
-                        quote! { #generic: __root_dfir_rs::futures::Stream<Item = #item> + Unpin },
-                    );
-                }
-
-                net_in_params.push(quote! {
-                    __network_in: #fn_ident::EmbeddedNetworkIn<#(#generics),*>
-                });
-
-                for (port, field) in ports.iter().zip(fields) {
-                    let var_ident =
-                        syn::Ident::new(&format!("__network_in_{}", port.name), Span::call_site());
-                    extra_destructure
-                        .push(quote! { let #var_ident = __network_in.#field.into_inner(); });
-                }
-
-                mod_items.push(quote! {
-                    pub struct EmbeddedNetworkIn<#(#generics: __root_dfir_rs::futures::Stream<Item = #items> + Unpin),*> {
-                        #(#[doc = #field_docs] pub #fields: #field_types),*
-                    }
-
-                    /// Marker types for the receiving end of each of this location's incoming
-                    /// channels, describing each field of `EmbeddedNetworkIn`.
-                    pub mod incoming {
-                        use super::*;
-                        #(#marker_defs)*
-                    }
-                });
-            }
-
-            // Emit the location's module: its parameter structs and channel marker types.
+            // Emit the location's module: its I/O struct and marker types.
             let output_mod: syn::Item = syn::parse_quote! {
                 pub mod #fn_ident {
                     use super::*;
@@ -1563,20 +1441,19 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
             items.push(output_mod);
 
             // Build the function.
-            let all_params: Vec<proc_macro2::TokenStream> = cluster_params
-                .into_iter()
-                .chain(input_params)
-                .chain(output_params)
-                .chain(net_in_params)
-                .chain(net_out_params)
-                .collect();
-
             let dfir_metrics_ty = crate::compile::dfir_metrics_state_type(&as_code_options, &root);
-            let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<Metrics = #dfir_metrics_ty>> };
+            let ret_type: syn::Type = syn::parse_quote! {
+                #root::runtime_support::dfir_rs::scheduled::context::Dfir<
+                    impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<
+                        Metrics = #dfir_metrics_ty,
+                        Io = #fn_ident::EmbeddedIo,
+                    >
+                >
+            };
 
             let func = syn::parse_quote! {
                 #[allow(unused, non_snake_case, clippy::suspicious_else_formatting, clippy::clone_on_copy)]
-                pub fn #fn_ident<#(#extra_fn_generics),*>(#(#all_params),*) -> #ret_type {
+                pub fn #fn_ident(#(#params),*) -> #ret_type {
                     #(#extra_destructure)*
                     #dfir_tokens
                 }
