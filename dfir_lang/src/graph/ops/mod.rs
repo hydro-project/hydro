@@ -110,7 +110,7 @@ impl Debug for OperatorConstraints {
 ///
 /// This type intentionally does not implement [`Default`]. Constructing it with
 /// `..` or `..Default::default()` silently drops newly added fields (this once
-/// dropped `write_tick_end` from `lattice_reduce`). List every field explicitly
+/// dropped `write_tick_end` from an operator). List every field explicitly
 /// when constructing or destructuring.
 pub struct OperatorWriteOutput {
     /// Code which runs once outside any subgraphs to set up external state
@@ -354,11 +354,6 @@ declare_ops![
     join_multiset_half::JOIN_MULTISET_HALF,
     fold_keyed::FOLD_KEYED,
     reduce_keyed::REDUCE_KEYED,
-    lattice_bimorphism::LATTICE_BIMORPHISM,
-    _lattice_fold_batch::_LATTICE_FOLD_BATCH,
-    lattice_fold::LATTICE_FOLD,
-    _lattice_join_fused_join::_LATTICE_JOIN_FUSED_JOIN,
-    lattice_reduce::LATTICE_REDUCE,
     map::MAP,
     union::UNION,
     multiset_delta::MULTISET_DELTA,
@@ -389,8 +384,6 @@ declare_ops![
     source_stdin::SOURCE_STDIN,
     source_stream::SOURCE_STREAM,
     source_stream_serde::SOURCE_STREAM_SERDE,
-    state::STATE,
-    state_by::STATE_BY,
     tee::TEE,
     unique::UNIQUE,
     unzip::UNZIP,
@@ -642,8 +635,6 @@ pub enum OperatorCategory {
     Fold,
     /// Keyed Folds: Operators which accumulate elements together by key.
     KeyedFold,
-    /// Lattice Folds: Folds based on lattice-merge.
-    LatticeFold,
     /// Persistent Operators: Persistent (stateful) operators.
     Persistence,
     /// Multi-Input Operators: Operators with multiple inputs.
