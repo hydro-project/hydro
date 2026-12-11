@@ -371,8 +371,8 @@ where
 ///
 /// The synchronous counterpart of [`TickClosureAsyncFn`], for dataflows whose ticks never need to
 /// suspend: [`TickClosureSync::call_tick_sync`] is a direct call, with no future and no state
-/// machine, and [`TickClosureAsync::call_tick`] just wraps the result in
-/// [`std::future::ready`], so the closure still runs on the async runners.
+/// machine. [`TickClosureAsync::call_tick`] returns a future that calls the closure on the first
+/// poll, so the closure still runs on the async runners (and can be instrumented/guarded via poll).
 ///
 /// Like [`TickClosureAsyncFn`], this newtype exists to carry `M` explicitly, since a blanket impl over
 /// `F: FnMut(&mut Context<M>)` could not constrain `M` (E0207).
