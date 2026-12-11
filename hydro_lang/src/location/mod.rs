@@ -696,10 +696,11 @@ pub trait Location<'a>: DynLocation {
 
     /// Creates an external input stream for embedded deployment mode.
     ///
-    /// The `name` parameter specifies the name of the field in the generated `EmbeddedInputs`
-    /// struct that will supply data to this stream at runtime: a
-    /// [`EmbeddedInputChannel`](crate::compile::embedded_runtime::EmbeddedInputChannel) around the host's
-    /// `Stream<Item = T> + Unpin`. The stream's ordering `O` and retries `R` are what the
+    /// The `name` parameter names the `in_<name>` field of the location's generated
+    /// `EmbeddedIo` struct that supplies data to this stream at runtime: an
+    /// [`EmbeddedInputChannel`](crate::compile::embedded_runtime::EmbeddedInputChannel) around a
+    /// `Vec<T>` that the host fills between ticks and the dataflow drains every tick. The
+    /// stream's ordering `O` and retries `R` are what the
     /// dataflow relies on, so they are what the host must promise: declare only what the
     /// dataflow relies on (for example `NoOrder` if it does not use the stream's order), and the
     /// host promises nothing more.
@@ -725,9 +726,9 @@ pub trait Location<'a>: DynLocation {
 
     /// Creates an embedded singleton input for embedded deployment mode.
     ///
-    /// The `name` parameter specifies the name of the generated function parameter
-    /// that will supply data to this singleton at runtime. The generated function will
-    /// accept a plain `T` parameter with this name.
+    /// The `name` parameter names the field of the location's generated `EmbeddedSingletons`
+    /// struct that supplies this singleton's value: a plain `T`, passed once when the dataflow
+    /// is built.
     fn embedded_singleton_input<T>(
         &self,
         name: impl Into<String>,

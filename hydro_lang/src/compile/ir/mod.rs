@@ -396,7 +396,7 @@ impl serde::Serialize for DebugInstantiate {
 )]
 pub struct DebugInstantiateFinalized {
     sink: NetworkSink,
-    source: syn::Expr,
+    source: NetworkSource,
     connect_fn: Option<Box<dyn FnOnce()>>,
 }
 
@@ -407,14 +407,55 @@ pub enum NetworkSink {
     /// A [`futures::Sink`]: driven asynchronously via `dest_sink`, since a sink may apply
     /// backpressure (return `Pending`).
     Sink(Box<syn::Expr>),
-    /// A plain `FnMut(Item)` callback: invoked synchronously via `for_each`. Unlike a sink, a
-    /// callback can never pend, so the generated dataflow stays free of async machinery.
+    /// An `FnMut(Item)` expression, invoked synchronously via `for_each`. Unlike a sink, it can
+    /// never pend, so the generated dataflow stays free of async machinery.
     ///
-    /// Holds the identifier of a binding declared outside the tick closure (hoisted into the
-    /// generated function's prologue). The emitter borrows it (`for_each(&mut ident)`), since the
-    /// operator is evaluated on every tick and taking the callback by value would consume it on
-    /// the first.
-    Callback(syn::Ident),
+    /// The expression is evaluated inside the tick closure on every tick, so it may borrow
+    /// per-tick state, such as a field of the embedded dataflow's I/O struct
+    /// (`|item| net_out_x.push(item)`).
+    ForEach(Box<syn::Expr>),
+}
+
+#[cfg(feature = "build")]
+impl NetworkSink {
+    /// The DFIR operator that drives this sink.
+    pub(crate) fn operator(&self) -> Pipeline {
+        match self {
+            NetworkSink::Sink(sink) => parse_quote!(dest_sink(#sink)),
+            NetworkSink::ForEach(func) => parse_quote!(for_each(#func)),
+        }
+    }
+}
+
+/// The receiving end of a network channel (or a cluster membership stream), as returned by a
+/// [`Deploy`] backend, and how the generated DFIR reads it.
+#[derive(Clone, Debug)]
+pub enum NetworkSource {
+    /// A [`futures::Stream`], evaluated once when the dataflow is built and polled every tick
+    /// via `source_stream`.
+    Stream(Box<syn::Expr>),
+    /// An `IntoIterator` expression, evaluated inside the tick closure on every tick via
+    /// `source_per_tick`, yielding the items received since the previous tick. It may borrow
+    /// per-tick state, such as a field of the embedded dataflow's I/O struct
+    /// (`net_in_x.drain(..)`).
+    PerTick(Box<syn::Expr>),
+}
+
+impl From<syn::Expr> for NetworkSource {
+    fn from(expr: syn::Expr) -> Self {
+        NetworkSource::Stream(Box::new(expr))
+    }
+}
+
+#[cfg(feature = "build")]
+impl NetworkSource {
+    /// The DFIR source operator that reads this source.
+    pub(crate) fn operator(&self) -> Pipeline {
+        match self {
+            NetworkSource::Stream(stream) => parse_quote!(source_stream(#stream)),
+            NetworkSource::PerTick(iter) => parse_quote!(source_per_tick(#iter)),
+        }
+    }
 }
 
 impl From<DebugInstantiateFinalized> for DebugInstantiate {
@@ -461,6 +502,10 @@ pub enum ClusterMembersState {
     /// The primary instance: holds the stream expression and will emit
     /// `source_stream(expr) -> tee()` during code-gen.
     Stream(DebugExpr),
+    /// Like [`Self::Stream`], but for a backend whose sources are read every tick (see
+    /// `Deploy::PER_TICK_SOURCES`): holds the per-tick `IntoIterator` expression and will emit
+    /// `source_per_tick(expr) -> tee()` during code-gen.
+    PerTick(DebugExpr),
     /// A secondary instance that references the tee output of the primary.
     /// Stores `(at_location_root, target_cluster_location)` so that `emit_core`
     /// can derive the deterministic tee ident without extra state.
@@ -668,7 +713,7 @@ pub trait DfirBuilder {
         out_ident: &syn::Ident,
         serialize: Option<&DebugExpr>,
         sink: NetworkSink,
-        source: syn::Expr,
+        source: NetworkSource,
         deserialize: Option<&DebugExpr>,
         external_element_type: Option<&syn::Type>,
         tag_id: StmtId,
@@ -1350,19 +1395,16 @@ impl DfirBuilder for ProdDfirBuilder {
         out_ident: &syn::Ident,
         serialize: Option<&DebugExpr>,
         sink: NetworkSink,
-        source: syn::Expr,
+        source: NetworkSource,
         deserialize: Option<&DebugExpr>,
         _external_element_type: Option<&syn::Type>,
         tag_id: StmtId,
         _networking_info: &crate::networking::NetworkingInfo,
     ) {
-        // A `Sink` may pend, so it is driven by the async `dest_sink`; a callback never pends, so
-        // it is simply called via `for_each`, keeping the sending side synchronous. The callback
-        // binding is borrowed, matching `EmbeddedOutput`: this operator runs on every tick.
-        let sink_op: Pipeline = match sink {
-            NetworkSink::Sink(sink) => parse_quote!(dest_sink(#sink)),
-            NetworkSink::Callback(callback) => parse_quote!(for_each(&mut #callback)),
-        };
+        // A `Sink` may pend, so it is driven by the async `dest_sink`; a `ForEach` never pends, so
+        // it is simply called via `for_each`, keeping the sending side synchronous.
+        let sink_op = sink.operator();
+        let source_op = source.operator();
         let sender_builder = self.graph_mut(from);
         if let Some(serialize_pipeline) = serialize {
             sender_builder.add_dfir(
@@ -1387,7 +1429,7 @@ impl DfirBuilder for ProdDfirBuilder {
         if let Some(deserialize_pipeline) = deserialize {
             receiver_builder.add_dfir(
                 parse_quote! {
-                    #out_ident = source_stream(#source) -> map(#deserialize_pipeline);
+                    #out_ident = #source_op -> map(#deserialize_pipeline);
                 },
                 None,
                 Some(&format!("recv{}", tag_id)),
@@ -1395,7 +1437,7 @@ impl DfirBuilder for ProdDfirBuilder {
         } else {
             receiver_builder.add_dfir(
                 parse_quote! {
-                    #out_ident = source_stream(#source);
+                    #out_ident = #source_op;
                 },
                 None,
                 Some(&format!("recv{}", tag_id)),
@@ -1742,7 +1784,7 @@ impl HydroRoot {
                     {
                         *instantiate_fn = DebugInstantiateFinalized {
                             sink: NetworkSink::Sink(Box::new(sink_expr)),
-                            source: source_expr,
+                            source: NetworkSource::Stream(Box::new(source_expr)),
                             connect_fn: Some(connect_fn),
                         }
                         .into();
@@ -1904,7 +1946,7 @@ impl HydroRoot {
 
                     *instantiate_fn = DebugInstantiateFinalized {
                         sink: NetworkSink::Sink(Box::new(sink_expr)),
-                        source: source_expr,
+                        source: NetworkSource::Stream(Box::new(source_expr)),
                         connect_fn: Some(connect_fn),
                     }
                     .into();
@@ -1946,13 +1988,19 @@ impl HydroRoot {
                             if refcell_seen_cluster_members.borrow_mut().insert(key) {
                                 // First occurrence: call cluster_membership_stream and mark as Stream.
                                 let expr = D::cluster_membership_stream(&mut refcell_env.borrow_mut(), &at_location, location_id);
-                                *state = ClusterMembersState::Stream(expr.into());
+                                *state = if D::PER_TICK_SOURCES {
+                                    ClusterMembersState::PerTick(expr.into())
+                                } else {
+                                    ClusterMembersState::Stream(expr.into())
+                                };
                             } else {
                                 // Already instantiated for this (at, target) pair: just tee.
                                 *state = ClusterMembersState::Tee(at_location, location_id.clone());
                             }
                         }
-                        ClusterMembersState::Stream(_) | ClusterMembersState::Tee(..) => {
+                        ClusterMembersState::Stream(_)
+                        | ClusterMembersState::PerTick(_)
+                        | ClusterMembersState::Tee(..) => {
                             panic!("cluster members already finalized");
                         }
                     }
@@ -2357,8 +2405,13 @@ impl HydroRoot {
                     BuildersOrCallback::Builders(graph_builders) => {
                         graph_builders.add_dfir_at(
                             &input.metadata().location_id,
-                            parse_quote! {
-                                #input_ident -> for_each(&mut #ident);
+                            {
+                                // The output's field of the dataflow's I/O struct, which the
+                                // host drains between ticks (see `generate_embedded`).
+                                let field = crate::compile::embedded::output_field(ident);
+                                parse_quote! {
+                                    #input_ident -> for_each(|item| #field.push(item));
+                                }
                             },
                             Some(&stmt_id.to_string()),
                         );
@@ -4895,6 +4948,12 @@ impl HydroNode {
                                                 #source_ident = #members_tee_ident;
                                             }
                                         },
+                                        ClusterMembersState::PerTick(d) => {
+                                            parse_quote! {
+                                                #members_tee_ident = source_per_tick(#d) -> tee();
+                                                #source_ident = #members_tee_ident;
+                                            }
+                                        },
                                         ClusterMembersState::Uninit => syn::parse_quote! {
                                             #source_ident = source_stream(DUMMY);
                                         },
@@ -4905,8 +4964,11 @@ impl HydroNode {
                                 }
 
                                 HydroSource::Embedded(ident) => {
+                                    // The input's field of the dataflow's I/O struct, drained
+                                    // every tick (see `generate_embedded`).
+                                    let field = crate::compile::embedded::input_field(ident);
                                     parse_quote! {
-                                        #source_ident = source_stream(#ident);
+                                        #source_ident = source_per_tick(#field.drain(..));
                                     }
                                 }
 
@@ -6752,7 +6814,7 @@ impl HydroNode {
                                 let (sink_expr, source_expr) = match instantiate_fn {
                                     DebugInstantiate::Building => (
                                         NetworkSink::Sink(syn::parse_quote!(DUMMY_SINK)),
-                                        syn::parse_quote!(DUMMY_SOURCE),
+                                        NetworkSource::Stream(syn::parse_quote!(DUMMY_SOURCE)),
                                     ),
 
                                     DebugInstantiate::Finalized(finalized) => {
@@ -6795,7 +6857,14 @@ impl HydroNode {
                             BuildersOrCallback::Builders(graph_builders) => {
                                 let source_expr: syn::Expr = match instantiate_fn {
                                     DebugInstantiate::Building => syn::parse_quote!(DUMMY_SOURCE),
-                                    DebugInstantiate::Finalized(finalized) => finalized.source.clone(),
+                                    DebugInstantiate::Finalized(finalized) => {
+                                        let NetworkSource::Stream(source) = &finalized.source else {
+                                            unreachable!(
+                                                "external inputs are always finalized as `NetworkSource::Stream`"
+                                            )
+                                        };
+                                        (**source).clone()
+                                    }
                                 };
 
                                 graph_builders.create_external_source(
@@ -7419,7 +7488,7 @@ fn instantiate_network<'a, D>(
     name: Option<&str>,
     networking_info: &crate::networking::NetworkingInfo,
     external_types: Option<(&syn::Type, &syn::Type)>,
-) -> (NetworkSink, syn::Expr, Box<dyn FnOnce()>)
+) -> (NetworkSink, NetworkSource, Box<dyn FnOnce()>)
 where
     D: Deploy<'a>,
 {
@@ -7561,6 +7630,12 @@ where
         (_, LocationId::Tick { .. }) => panic!(),
         (LocationId::Atomic(_), _) => panic!(),
         (_, LocationId::Atomic(_)) => panic!(),
+    };
+    // The backend says how its source expressions are read (see `Deploy::PER_TICK_SOURCES`).
+    let source = if D::PER_TICK_SOURCES {
+        NetworkSource::PerTick(Box::new(source))
+    } else {
+        NetworkSource::Stream(Box::new(source))
     };
     (sink, source, connect_fn)
 }

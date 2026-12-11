@@ -24,6 +24,8 @@ mod meta_graph;
 mod meta_graph_debugging;
 #[cfg(test)]
 mod meta_graph_pend_tests;
+#[cfg(test)]
+mod meta_graph_tick_io_tests;
 mod pend_analysis;
 
 use std::fmt::Display;
@@ -32,7 +34,7 @@ pub use di_mul_graph::DiMulGraph;
 pub use eliminate_extra_unions_tees::eliminate_extra_unions_tees;
 pub use flat_graph_builder::{FlatGraphBuilder, FlatGraphBuilderOutput};
 pub use flat_to_partitioned::{PartitionError, partition_graph};
-pub use meta_graph::{AsCodeOptions, DfirGraph, WriteConfig, WriteGraphType};
+pub use meta_graph::{AsCodeOptions, DfirGraph, TickIo, WriteConfig, WriteGraphType};
 pub use pend_analysis::PendAnalysis;
 
 pub use crate::graph_ids::{GraphEdgeId, GraphLoopId, GraphNodeId, GraphSubgraphId};

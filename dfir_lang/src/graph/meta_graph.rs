@@ -2511,6 +2511,32 @@ impl DfirGraph {
             )
         };
 
+        // If the dataflow's `Context` owns an I/O struct (see `AsCodeOptions::tick_io`): attach it
+        // to the context at construction, name it in the tick closure's `Context<M, Io>` parameter
+        // type, and, first thing in the tick, split the context into its core (which operators
+        // borrow as `#context`) and the I/O struct, destructured so that each field is its own
+        // separately-borrowed `&mut` local which operator arguments can use.
+        let (context_new_code, context_ty_args, tick_io_code) = match &options.tick_io {
+            None => (context_new_code, quote! { #context_metrics_ty }, quote! {}),
+            Some(TickIo { path, fields, init }) => {
+                // Struct patterns cannot take generic arguments without a turbofish, and they are
+                // inferred from the parameter type anyway, so strip them for the pattern.
+                let mut pat_path = path.clone();
+                for segment in pat_path.segments.iter_mut() {
+                    segment.arguments = syn::PathArguments::None;
+                }
+                (
+                    quote! { #context_new_code.with_io(#init) },
+                    quote! { #context_metrics_ty, #path },
+                    quote! {
+                        let (#df, __dfir_io) = #df.__split_io();
+                        #[allow(clippy::rest_pat_in_fully_bound_structs, reason = "codegen")]
+                        let #pat_path { #( #fields, )* .. } = __dfir_io;
+                    },
+                )
+            }
+        };
+
         // For creating back-buffer handoff vecs.
         let back_buffer_idents = back_buffer_idents_laziness
             .iter()
@@ -2604,7 +2630,10 @@ impl DfirGraph {
                 // if any handoff buffer has data.
                 let mut __dfir_work_done = true;
                 #[allow(unused_qualifications, unused_mut, unused_variables, clippy::deref_addrof #await_holding_allow)]
-                let __dfir_inline_tick = #asyncness move |#df: &mut #root::scheduled::context::Context<#context_metrics_ty>| {
+                let __dfir_inline_tick = #asyncness move |#df: &mut #root::scheduled::context::Context<#context_ty_args>| {
+                    // Split off the I/O struct, if any (see `AsCodeOptions::tick_io`).
+                    #tick_io_code
+
                     {
                         #tick_metrics_code
 
@@ -3134,6 +3163,32 @@ pub struct AsCodeOptions {
     /// `Context<()>` is used, which statically guarantees that there is no metrics state (and no
     /// `Dfir::metrics()` accessor) at runtime.
     pub include_metrics_tracking: bool,
+    /// The I/O struct owned by the generated dataflow's `Context` (see `Context::with_io`), if
+    /// any. `None` (the default) generates a dataflow whose context owns no I/O (`Io = ()`).
+    ///
+    /// When set, the I/O struct `init` is attached to the context when the dataflow is built, and
+    /// the tick closure takes a `Context<M, path>`. At the start of every tick, the context is
+    /// split into its core and the I/O struct, which is destructured so that each of `fields` is
+    /// bound to a separately-borrowed `&mut` local of the same name. Operator arguments evaluated
+    /// inside the tick (e.g. `source_per_tick(in_foo.drain(..))`, `for_each(|x| out_bar.push(x))`)
+    /// can then use those locals, each borrowing just its own field.
+    ///
+    /// This lets the host exchange data with the dataflow through plain fields (e.g. `Vec`s) it
+    /// fills and drains between ticks via `Dfir::io_mut`, instead of through channels.
+    pub tick_io: Option<TickIo>,
+}
+
+/// The I/O struct owned by a generated dataflow's `Context`. See [`AsCodeOptions::tick_io`].
+#[derive(Clone, Debug)]
+pub struct TickIo {
+    /// The path of the I/O struct type, e.g. `my_module::Io`. Generic arguments, if any, are used
+    /// for the tick closure's parameter type, and stripped (left to inference) when destructuring.
+    pub path: syn::Path,
+    /// The struct's fields that the dataflow uses, each bound to a `&mut` local of the same name
+    /// inside the tick. Fields not listed are ignored (the destructuring pattern ends in `..`).
+    pub fields: Vec<Ident>,
+    /// The expression which constructs the I/O struct, evaluated once when the dataflow is built.
+    pub init: syn::Expr,
 }
 
 /// Configuration for writing graphs.

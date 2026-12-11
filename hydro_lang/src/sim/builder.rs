@@ -8,7 +8,7 @@ use syn::parse_quote;
 use crate::compile::builder::{HandoffId, StmtId};
 use crate::compile::ir::{
     CollectionKind, DebugExpr, DfirBuilder, HydroIrOpMetadata, KeyedSingletonBoundKind,
-    NetworkSink, OptionalBoundKind, StreamOrder, StreamRetry,
+    NetworkSink, NetworkSource, OptionalBoundKind, StreamOrder, StreamRetry,
 };
 use crate::location::dynamic::LocationId;
 use crate::staging_util::get_this_crate;
@@ -2389,7 +2389,7 @@ impl DfirBuilder for SimBuilder {
         out_ident: &syn::Ident,
         serialize: Option<&DebugExpr>,
         sink: NetworkSink,
-        source: syn::Expr,
+        source: NetworkSource,
         deserialize: Option<&DebugExpr>,
         external_element_type: Option<&syn::Type>,
         tag_id: StmtId,
@@ -2400,6 +2400,9 @@ impl DfirBuilder for SimBuilder {
         // drives itself (via `try_send` in a `for_each` below), so the sink is never `dest_sink`-ed.
         let NetworkSink::Sink(sink) = sink else {
             unreachable!("`SimDeploy::*_sink_source` always returns `NetworkSink::Sink`");
+        };
+        let NetworkSource::Stream(source) = source else {
+            unreachable!("`SimDeploy` sources are always streams (`PER_TICK_SOURCES` is `false`)");
         };
         match networking_info {
             NetworkingInfo::Tcp { fault } => match fault {

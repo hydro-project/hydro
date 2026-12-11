@@ -1,11 +1,11 @@
 error[E0277]: `hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages` relies on its elements arriving in order, but the host does not promise it
-  --> tests/compile-fail/nightly/embedded_channel_missing_order.rs:18:13
+  --> tests/compile-fail/nightly/embedded_channel_missing_order.rs:17:13
    |
-15 |           messages: EmbeddedNetworkInputChannel::new(
-   |                     -------------------------------- required by a bound introduced by this call
+14 |           EmbeddedNetworkInputChannel::new(
+   |           -------------------------------- required by a bound introduced by this call
 ...
-18 | /             Promises::new()
-19 | |                 .exactly_once(manual_proof!(/** each message appears once in the list */)),
+17 | /             Promises::new()
+18 | |                 .exactly_once(manual_proof!(/** each message appears once in the list */)),
    | |__________________________________________________________________________________________^ does not promise `TotalOrder`
    |
    = note: add `.total_order(manual_proof!(/** why the order is kept */))` to its `Promises`

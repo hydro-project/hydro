@@ -1,9 +1,9 @@
 error[E0277]: the channel end `hydro_test_embedded::echo_network::echo_sender::outgoing::messages` is serialized with `Bincode`, but the host acknowledges `NoSer`
   --> tests/compile-fail/stable/embedded_channel_serialization_mismatch.rs:15:13
    |
-13 |         messages: EmbeddedNetworkOutputChannel::new(
-   |                   --------------------------------- required by a bound introduced by this call
-14 |             |_: Bytes| {},
+13 |         EmbeddedNetworkOutputChannel::new(
+   |         --------------------------------- required by a bound introduced by this call
+14 |             Vec::new(),
 15 |             ChannelConfiguration::new(TCP.fail_stop()),
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ acknowledges `NoSer`
    |

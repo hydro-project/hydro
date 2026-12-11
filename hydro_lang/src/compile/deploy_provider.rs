@@ -26,6 +26,16 @@ pub trait Deploy<'a> {
     /// a channel will panic during instantiation.
     const SUPPORTS_EXTERNAL_SERIALIZATION: bool = false;
 
+    /// How the generated DFIR reads the source expressions this backend returns (the receiving
+    /// end from the `*_sink_source` methods, and [`Self::cluster_membership_stream`]).
+    ///
+    /// When `false` (the default), each is a `Stream` built once when the dataflow is constructed
+    /// and polled every tick (via `source_stream`). When `true`, each is an `IntoIterator`
+    /// evaluated inside the tick closure on every tick (via `source_per_tick`), yielding the items
+    /// received since the previous tick, so it may borrow per-tick state such as a field of the
+    /// embedded dataflow's I/O struct.
+    const PER_TICK_SOURCES: bool = false;
+
     /// Generates the source and sink expressions when connecting a [`Self::Process`] to another
     /// [`Self::Process`].
     ///
@@ -38,8 +48,9 @@ pub trait Deploy<'a> {
     ///
     /// The returned [`NetworkSink`] says how the generated DFIR drives the sending end: a
     /// [`NetworkSink::Sink`] is a [`futures::Sink`] driven asynchronously via `dest_sink`, while a
-    /// [`NetworkSink::Callback`] is a plain `FnMut(Item)` binding called synchronously via
-    /// `for_each`.
+    /// [`NetworkSink::ForEach`] is an `FnMut(Item)` expression called synchronously via
+    /// `for_each`. How the returned source expression is read is set by
+    /// [`Self::PER_TICK_SOURCES`].
     #[expect(clippy::too_many_arguments, reason = "networking codegen")]
     fn o2o_sink_source(
         env: &mut Self::InstantiateEnv,
