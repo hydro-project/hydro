@@ -82,10 +82,9 @@ pub fn capitalize<
             unused_qualifications,
             unused_mut,
             unused_variables,
-            clippy::await_holding_refcell_ref,
             clippy::deref_addrof
         )]
-        let __dfir_inline_tick = async move |
+        let __dfir_inline_tick = move |
             df: &mut __root_dfir_rs::scheduled::context::Context<()>|
         {
             __dfir_bump.reset();
@@ -129,7 +128,7 @@ pub fn capitalize<
             ::std::mem::take(&mut __dfir_work_done)
         };
         __root_dfir_rs::scheduled::context::Dfir::new(
-            __root_dfir_rs::scheduled::context::TickClosureAsyncFn::new(
+            __root_dfir_rs::scheduled::context::TickClosureSyncFn::new(
                 __dfir_inline_tick,
             ),
             df,
