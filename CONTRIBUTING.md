@@ -22,10 +22,13 @@ Relative to the repository root:
 There are several subpackages included that are used by Hydro but are more general-purpose:
 
 * `stageleft` is a framework for staged programming in Rust, used by `hydro_lang`.
-* `variadics` is a crate for emulating variadic generics using tuple lists.
 * `pusherator` is a rudimentary library providing push-based iterators.
 * `multiplatform_test` provides a convenience macro for specifying and initializing tests on
   various platforms.
+
+Some general-purpose crates used by Hydro live in their own repositories:
+[`variadics`](https://github.com/hydro-project/variadics) (variadic generics using tuple lists) and
+[`lattices`](https://github.com/hydro-project/lattices) (lattice types).
 
 ## Rust version
 

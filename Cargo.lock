@@ -1861,7 +1861,7 @@ dependencies = [
  "rustc-hash 2.1.1",
  "sealed",
  "smallvec",
- "variadics 0.2.0-alpha.4",
+ "variadics",
 ]
 
 [[package]]
@@ -1906,7 +1906,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "variadics 0.2.0-alpha.4",
+ "variadics",
  "wasm-bindgen-test",
  "web-time",
  "zipf",
@@ -3424,8 +3424,8 @@ dependencies = [
  "roaring",
  "sealed",
  "serde",
- "variadics 0.2.0-alpha.4 (registry+https://github.com/rust-lang/crates.io-index)",
- "variadics_macro 0.8.0-alpha.3 (registry+https://github.com/rust-lang/crates.io-index)",
+ "variadics",
+ "variadics_macro",
 ]
 
 [[package]]
@@ -5582,7 +5582,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tokio-util",
- "variadics 0.2.0-alpha.4",
+ "variadics",
 ]
 
 [[package]]
@@ -6574,33 +6574,12 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 [[package]]
 name = "variadics"
 version = "0.2.0-alpha.4"
-dependencies = [
- "hashbrown 0.14.5",
- "hydro_build_utils 0.1.1-alpha.2",
- "sealed",
-]
-
-[[package]]
-name = "variadics"
-version = "0.2.0-alpha.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1db643f5b9e70f05efcd04d59d5501ec98e0f45438606b50635606ebdd2add9c"
 dependencies = [
  "hashbrown 0.14.5",
  "hydro_build_utils 0.1.1-alpha.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "sealed",
-]
-
-[[package]]
-name = "variadics_macro"
-version = "0.8.0-alpha.3"
-dependencies = [
- "prettyplease",
- "proc-macro-crate 3.4.0",
- "proc-macro2",
- "quote",
- "syn 2.0.111",
- "variadics 0.2.0-alpha.4",
 ]
 
 [[package]]
@@ -6613,7 +6592,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.111",
- "variadics 0.2.0-alpha.4 (registry+https://github.com/rust-lang/crates.io-index)",
+ "variadics",
 ]
 
 [[package]]

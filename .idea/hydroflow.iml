@@ -21,12 +21,8 @@
       <sourceFolder url="file://$MODULE_DIR$/multiplatform_test/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/pusherator/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/relalg/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/variadics/examples" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/variadics/src" isTestSource="false" />
-      <sourceFolder url="file://$MODULE_DIR$/variadics/tests" isTestSource="true" />
       <sourceFolder url="file://$MODULE_DIR$/website_playground/src" isTestSource="false" />
       <sourceFolder url="file://$MODULE_DIR$/website_playground/tests" isTestSource="true" />
-      <sourceFolder url="file://$MODULE_DIR$/variadics_macro/src" isTestSource="false" />
       <excludeFolder url="file://$MODULE_DIR$/target" />
     </content>
     <orderEntry type="inheritedJdk" />
