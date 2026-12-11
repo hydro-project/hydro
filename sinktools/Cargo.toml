@@ -24,7 +24,7 @@ futures-util = { version = "0.3", default-features = false, features = [
 ] }
 pin-project-lite = "0.2"
 sealed = "0.6"
-variadics = { optional = true, version = "0.2.0-alpha.4", default-features = false }
+variadics = { optional = true, version = "0.3.0", default-features = false }
 
 [dev-dependencies]
 bytes = "1.1.0"

@@ -1822,7 +1822,7 @@ dependencies = [
  "clap",
  "data-encoding",
  "documented",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "itertools 0.14.0",
  "nameof",
  "prettyplease",
@@ -1840,7 +1840,7 @@ name = "dfir_macro"
 version = "0.17.0-alpha.5"
 dependencies = [
  "dfir_lang",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "itertools 0.14.0",
  "proc-macro-crate 3.4.0",
  "proc-macro2",
@@ -1855,7 +1855,7 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "futures-util",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "itertools 0.14.0",
  "pin-project-lite",
  "rustc-hash 2.1.1",
@@ -1882,7 +1882,7 @@ dependencies = [
  "example_test",
  "futures",
  "getrandom 0.4.3",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "hydro_deploy_integration",
  "include_mdtests",
  "itertools 0.13.0",
@@ -2555,9 +2555,6 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-dependencies = [
- "rustc-std-workspace-alloc",
-]
 
 [[package]]
 name = "hashbrown"
@@ -2719,15 +2716,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hydro_build_utils"
-version = "0.1.1-alpha.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5477f925f0ed242ca8c27cd300e3f7a78895a8dcdf390e97c2a1cdcd4e0db083"
-dependencies = [
- "rustc_version",
-]
-
-[[package]]
 name = "hydro_concurrent_cargo"
 version = "0.2.0-alpha.0"
 dependencies = [
@@ -2813,7 +2801,7 @@ dependencies = [
  "dfir_rs",
  "futures",
  "http-body-util",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "hydro_concurrent_cargo",
  "hydro_deploy",
  "hydro_deploy_integration",
@@ -2877,7 +2865,7 @@ dependencies = [
  "dfir_rs",
  "example_test",
  "futures",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "hydro_deploy",
  "hydro_lang",
  "hydro_std",
@@ -2903,7 +2891,7 @@ name = "hydro_test_embedded"
 version = "0.0.0"
 dependencies = [
  "dfir_rs",
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "hydro_lang",
  "hydro_test",
  "prettyplease",
@@ -2931,7 +2919,7 @@ dependencies = [
 name = "hydro_verus_tests"
 version = "0.0.0"
 dependencies = [
- "hydro_build_utils 0.1.1-alpha.2",
+ "hydro_build_utils",
  "hydro_lang",
  "stageleft",
  "stageleft_tool",
@@ -3413,28 +3401,25 @@ dependencies = [
 
 [[package]]
 name = "lattices"
-version = "0.8.0-alpha.5"
+version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53ebbf879cf9b59049d573c9e44ed0859e76419f70b6bf33e6cabbd3d751745a"
+checksum = "5001eccb806e8e44b5dfa829916db700d1aba9e0247334efe50beb7161d7ddf7"
 dependencies = [
  "cc-traits",
  "fst",
- "hydro_build_utils 0.1.1-alpha.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "lattices_macro",
  "roaring",
  "sealed",
  "serde",
  "variadics",
- "variadics_macro",
 ]
 
 [[package]]
 name = "lattices_macro"
-version = "0.6.1-alpha.2"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6872fed596e3f438b882085b8a937196cdc602e4c634d6427833a2118e908ddb"
+checksum = "81837e68a6444e7258262e61909125c46308a00fab955d400645fa6d42fba3d9"
 dependencies = [
- "hydro_build_utils 0.1.1-alpha.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "proc-macro-crate 3.4.0",
  "proc-macro2",
  "quote",
@@ -5046,12 +5031,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d"
 
 [[package]]
-name = "rustc-std-workspace-alloc"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9d441c3b2ebf55cebf796bfdc265d67fa09db17b7bb6bd4be75c509e1e8fec3"
-
-[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6573,26 +6552,12 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "variadics"
-version = "0.2.0-alpha.4"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1db643f5b9e70f05efcd04d59d5501ec98e0f45438606b50635606ebdd2add9c"
+checksum = "a0fc56e65f16b8f764da0ac7d4f265a8bdc651e84d78937419b1448a025a86c1"
 dependencies = [
  "hashbrown 0.14.5",
- "hydro_build_utils 0.1.1-alpha.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "sealed",
-]
-
-[[package]]
-name = "variadics_macro"
-version = "0.8.0-alpha.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cfb4e0a5e75973fe616cbab19a547eb2e010ce7ca8322aaaf2d15b8039fdb90a"
-dependencies = [
- "proc-macro-crate 3.4.0",
- "proc-macro2",
- "quote",
- "syn 2.0.111",
- "variadics",
 ]
 
 [[package]]
