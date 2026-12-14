@@ -76,7 +76,6 @@ pub fn capitalize<
         #[allow(unused_mut)]
         let mut df = __root_dfir_rs::scheduled::context::Context::new();
         let mut sg_1v1_node_1v1_stream = input;
-        let mut __dfir_bump = __root_dfir_rs::bumpalo::Bump::new();
         let mut __dfir_work_done = true;
         #[allow(
             unused_qualifications,
@@ -88,7 +87,6 @@ pub fn capitalize<
         let __dfir_inline_tick = async move |
             df: &mut __root_dfir_rs::scheduled::context::Context<()>|
         {
-            __dfir_bump.reset();
             {
                 {
                     let context = &df;

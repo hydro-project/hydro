@@ -1870,7 +1870,6 @@ name = "dfir_rs"
 version = "0.17.0-alpha.7"
 dependencies = [
  "bincode",
- "bumpalo",
  "bytes",
  "chrono",
  "clap",
