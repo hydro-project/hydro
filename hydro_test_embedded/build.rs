@@ -364,4 +364,23 @@ fn generate_embedded() {
         )
         .unwrap();
     }
+
+    // --- stream_client (cluster <-> cluster; a host-driven state machine with three inputs
+    // sliced per tick, `state_null` + `by_mut` state, and `EMBEDDED` channels both ways) ---
+    // The dataflow `benches/stream_client.rs` measures.
+    {
+        let mut flow = hydro_lang::compile::builder::FlowBuilder::new();
+        let (client, server) = hydro_test::embedded::stream_client::stream_client(&mut flow);
+
+        let code = flow
+            .with_cluster(&client, "stream_client")
+            .with_cluster(&server, "stream_server")
+            .generate_embedded("hydro_test");
+
+        std::fs::write(
+            format!("{out_dir}/stream_client.rs"),
+            prettyplease::unparse(&code),
+        )
+        .unwrap();
+    }
 }
