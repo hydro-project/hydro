@@ -77,7 +77,7 @@ pub mod singleton_input {
     include!(concat!(env!("OUT_DIR"), "/singleton_input.rs"));
 }
 
-/// [`hydro_test::embedded::stream_client`]: a host-driven state machine, measured by
+/// [`hydro_test::embedded::stream_client`], a host-driven state machine measured by
 /// `benches/stream_client.rs`. Generated code is not clippy-clean
 /// (<https://github.com/hydro-project/hydro/issues/3234>), so clippy is allowed on it as an
 /// embedding application would have to.
