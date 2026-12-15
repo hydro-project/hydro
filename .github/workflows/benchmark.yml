@@ -99,6 +99,9 @@ jobs:
           time cargo bench -p benches -- dfir --output-format bencher | tee output.txt
           time cargo bench -p benches -- micro/ops --output-format bencher | tee -a output.txt
           time cargo bench -p hydro_test --profile=dev | tee -a output.txt # due to staging, no need to apply optimizations to the bench runner
+          # `--bench` so the `--output-format` flag only reaches the criterion harness, not the lib's libtest harness.
+          # Only the `embedded` variants: the `state_machine` variants are a local reference floor, not affected by Hydro.
+          time cargo bench -p hydro_test_embedded --features test_embedded --bench stream_client -- 'embedded/stream_client/.*/embedded' --output-format bencher | tee -a output.txt
 
       - name: Generate benchmark page
         uses: benchmark-action/github-action-benchmark@a60cea5bc7b49e15c1f58f411161f99e0df48372 # v1
