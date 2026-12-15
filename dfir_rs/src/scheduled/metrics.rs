@@ -340,12 +340,34 @@ where
     }
 }
 
+/// Runs `body` once, recording it as a single poll of the subgraph: the synchronous counterpart
+/// of [`InstrumentSubgraph`], for tick closures which never suspend. Records one poll with its
+/// duration; since a synchronous subgraph is never idle between polls, no idle time is recorded.
+#[doc(hidden)]
+pub fn instrument_subgraph_sync<T>(metrics: &SubgraphMetrics, body: impl FnOnce() -> T) -> T {
+    let poll_start = Instant::now();
+    let out = body();
+    metrics.total_poll_duration.add(poll_start.elapsed());
+    metrics.total_poll_count.add(1);
+    out
+}
+
 #[cfg(test)]
 mod test {
     use dfir_lang::graph_ids::{GraphNodeId, GraphSubgraphId};
     use slotmap::SlotMap;
 
     use super::*;
+
+    #[test]
+    fn test_instrument_subgraph_sync() {
+        let sg_metrics = SubgraphMetrics::default();
+        let out = instrument_subgraph_sync(&sg_metrics, || 42);
+        assert_eq!(42, out);
+        assert_eq!(1, sg_metrics.total_poll_count.get());
+        // Synchronous subgraphs are never idle between polls.
+        assert_eq!(0, sg_metrics.total_idle_count.get());
+    }
 
     #[test]
     fn test_dfir_metrics_intervals() {

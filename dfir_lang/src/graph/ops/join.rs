@@ -164,17 +164,44 @@ pub const JOIN: OperatorConstraints = OperatorConstraints {
 
         let lhs = &inputs[0];
         let rhs = &inputs[1];
+        // `check_inputs` is a type guard which limits error propagation by bounding the inputs
+        // locally and erasing the output pull type. The join drains both inputs at the start of a
+        // tick: if either may pend that step is a future to `.await`, otherwise it runs
+        // synchronously via `symmetric_hash_join_sync`, whose bounds verify it cannot pend.
+        let (asyncness, sync_bounds, join_fn, dot_await, run) = if wc.any_port_may_pend() {
+            (
+                quote_spanned! {op_span=> async },
+                quote_spanned! {op_span=> },
+                quote_spanned! {op_span=> symmetric_hash_join },
+                quote_spanned! {op_span=> .await },
+                quote_spanned! {op_span=> #work_fn_async(joined()).await },
+            )
+        } else {
+            (
+                quote_spanned! {op_span=> },
+                quote_spanned! {op_span=>
+                    I1: for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = (), CanPend = #root::dfir_pipes::No>,
+                    I2: for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = (), CanPend = #root::dfir_pipes::No>,
+                },
+                quote_spanned! {op_span=> symmetric_hash_join_sync },
+                quote_spanned! {op_span=> },
+                quote_spanned! {op_span=> #work_fn(joined) },
+            )
+        };
         let write_iterator = quote_spanned! {op_span=>
             let #ident = {
-                // Limit error propagation by bounding locally, erasing output iterator type.
+                // The return type spells out the `Merged`/`Or` projections of the inputs'
+                // associated types, which exceeds clippy's default type complexity threshold.
+                #[allow(clippy::type_complexity, reason = "codegen")]
                 #[inline(always)]
-                async fn check_inputs<'a, K, I1, V1, I2, V2>(
+                #asyncness fn check_inputs<'a, K, I1, V1, I2, V2>(
                     lhs: I1,
                     rhs: I2,
                     lhs_state: &'a mut #join_type<K, V1, V2>,
                     rhs_state: &'a mut #join_type<K, V2, V1>,
                     is_new_tick: bool,
-                ) -> impl 'a + #root::dfir_pipes::pull::Pull<
+                ) -> impl 'a + for<'ctx> #root::dfir_pipes::pull::Pull<
+                    Ctx<'ctx> = <I1::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<I2::Ctx<'ctx>>,
                     Item = (K, (V1, V2)),
                     Meta = (),
                     CanPend = <I1::CanPend as #root::dfir_pipes::Toggle>::Or<I2::CanPend>,
@@ -186,18 +213,19 @@ pub const JOIN: OperatorConstraints = OperatorConstraints {
                     V2: ::std::clone::Clone #additional_trait_bounds,
                     I1: 'a + #root::dfir_pipes::pull::Pull<Item = (K, V1), Meta = ()>,
                     I2: 'a + #root::dfir_pipes::pull::Pull<Item = (K, V2), Meta = ()>,
+                    #sync_bounds
                 {
-                    #root::dfir_pipes::pull::symmetric_hash_join(
+                    #root::dfir_pipes::pull::#join_fn(
                         #root::dfir_pipes::pull::Pull::fuse(lhs),
                         #root::dfir_pipes::pull::Pull::fuse(rhs),
                         lhs_state,
                         rhs_state,
                         is_new_tick,
-                    ).await
+                    )#dot_await
                 }
 
-                let fut = check_inputs(#lhs, #rhs, &mut #lhs_joindata_ident, &mut #rhs_joindata_ident, true);
-                #work_fn_async(fut).await
+                let joined = || check_inputs(#lhs, #rhs, &mut #lhs_joindata_ident, &mut #rhs_joindata_ident, true);
+                #run
             };
         };
 

@@ -53,11 +53,14 @@ pub const UNION: OperatorConstraints = OperatorConstraints {
                 .unwrap_or_else(|| quote_spanned! {op_span=> #root::dfir_pipes::pull::empty() });
             quote_spanned! {op_span=>
                 let #ident = {
-                    #[allow(unused)]
+                    // The return type spells out the `Merged`/`Or` projections of the inputs'
+                    // associated types, which exceeds clippy's default type complexity threshold.
+                    #[allow(unused, clippy::type_complexity, reason = "codegen")]
                     #[inline(always)]
                     fn check_inputs<A, B, Item>(
                         a: A, b: B
-                    ) -> impl #root::dfir_pipes::pull::Pull<
+                    ) -> impl for<'ctx> #root::dfir_pipes::pull::Pull<
+                        Ctx<'ctx> = <A::Ctx<'ctx> as #root::dfir_pipes::Context<'ctx>>::Merged<B::Ctx<'ctx>>,
                         Item = Item,
                         Meta = A::Meta,
                         CanPend = <A::CanPend as #root::dfir_pipes::Toggle>::Or<B::CanPend>,

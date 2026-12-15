@@ -144,4 +144,5 @@ impl<Item, CanPend: Toggle, const FUSED: bool> Push<Item, ()> for TestPush<Item,
 }
 
 /// Compile-time assertion that a push has `CanPend = No`.
+#[cfg(feature = "variadics")] // Only used by `demux_var` tests.
 pub fn assert_can_pend_no<T, M: Copy>(_push: &impl Push<T, M, CanPend = No>) {}

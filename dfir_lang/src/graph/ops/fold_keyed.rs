@@ -82,7 +82,6 @@ pub const FOLD_KEYED: OperatorConstraints = OperatorConstraints {
     input_delaytype_fn: |_| None,
     write_fn: |wc @ &WriteContextArgs {
                    op_span,
-                   work_fn_async,
                    ident,
                    inputs,
                    outputs,
@@ -163,13 +162,14 @@ pub const FOLD_KEYED: OperatorConstraints = OperatorConstraints {
                 },
             };
 
+            let run_fut = wc.run_eager(wc.any_port_may_pend(), quote_spanned! {op_span=> fut});
             quote_spanned! {op_span=>
                 #assign_hashtable_ident
 
                 {
                     #[inline(always)]
                     fn check_input<Prev, K, V>(prev: Prev)
-                        -> impl #root::dfir_pipes::pull::Pull<Item = (K, V), Meta = Prev::Meta, CanPend = Prev::CanPend, CanEnd = Prev::CanEnd>
+                        -> impl for<'ctx> #root::dfir_pipes::pull::Pull<Ctx<'ctx> = Prev::Ctx<'ctx>, Item = (K, V), Meta = Prev::Meta, CanPend = Prev::CanPend, CanEnd = Prev::CanEnd>
                     where
                         Prev: #root::dfir_pipes::pull::Pull<Item = (K, V)>,
                         K: ::std::clone::Clone,
@@ -192,7 +192,7 @@ pub const FOLD_KEYED: OperatorConstraints = OperatorConstraints {
                         let entry = #hashtable_ident.entry(kv.0).or_insert_with(#initfn);
                         call_comb_type(entry, kv.1, #aggfn);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_fut;
                 }
 
                 #[allow(clippy::disallowed_methods, reason = "FxHasher is deterministic")]

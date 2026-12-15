@@ -50,7 +50,6 @@ pub const FOLD: OperatorConstraints = OperatorConstraints {
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    is_pull,
                    inputs,
@@ -113,6 +112,20 @@ pub const FOLD: OperatorConstraints = OperatorConstraints {
         };
 
         let write_iterator = if is_pull {
+            let fold_owned = wc.run_eager(wc.any_port_may_pend(), quote_spanned! {op_span=>
+                #root::dfir_pipes::pull::Pull::fold(
+                    #input,
+                    #singleton_output_ident,
+                    #func,
+                )
+            });
+            let fold_ref = wc.run_eager(wc.any_port_may_pend(), quote_spanned! {op_span=>
+                #root::dfir_pipes::pull::Pull::fold_ref(
+                    #input,
+                    &mut #singleton_output_ident,
+                    #func,
+                )
+            });
             match persistence {
                 // `'tick`: owned-mode fold. The accumulator is created fresh this tick and the
                 // output pull emits it by move (not cloned).
@@ -120,26 +133,14 @@ pub const FOLD: OperatorConstraints = OperatorConstraints {
                     #[allow(clippy::redundant_closure_call)]
                     let #singleton_output_ident = #init;
                     // Eagerly consumes the input to ensure updated state.
-                    let #ident = #work_fn_async(
-                        #root::dfir_pipes::pull::Pull::fold(
-                            #input,
-                            #singleton_output_ident,
-                            #func,
-                        )
-                    ).await;
+                    let #ident = #fold_owned;
                 },
                 // `'static`: borrowed-mode fold. The accumulator persists in the prologue state,
                 // and the output pull emits a clone of its current value.
                 Persistence::Static => quote_spanned! {op_span=>
                     let #ident = {
                         // Eagerly consumes the input to ensure updated state.
-                        let __accumulated = #work_fn_async(
-                            #root::dfir_pipes::pull::Pull::fold_ref(
-                                #input,
-                                &mut #singleton_output_ident,
-                                #func,
-                            )
-                        ).await;
+                        let __accumulated = #fold_ref;
                         #root::dfir_pipes::pull::Pull::map(
                             __accumulated,
                             |__val: &mut _| #root::util::clone_generic(&*__val),

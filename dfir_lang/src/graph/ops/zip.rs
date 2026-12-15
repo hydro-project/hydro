@@ -38,7 +38,6 @@ pub const ZIP: OperatorConstraints = OperatorConstraints {
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    is_pull,
                    inputs,
@@ -73,15 +72,22 @@ pub const ZIP: OperatorConstraints = OperatorConstraints {
         let lhs_input = &inputs[0];
         let rhs_input = &inputs[1];
 
+        let drain_lhs = wc.run_eager(wc.inputs_may_pend[0], quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#lhs_input, |item| {
+                ::std::collections::VecDeque::push_back(&mut #lhs_ident, item);
+            })
+        });
+        let drain_rhs = wc.run_eager(wc.inputs_may_pend[1], quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#rhs_input, |item| {
+                ::std::collections::VecDeque::push_back(&mut #rhs_ident, item);
+            })
+        });
+
         let write_iterator = quote_spanned! {op_span=>
             let #ident = {
                 // Consume input eagerly to avoid short-circuiting, update state.
-                let () = #work_fn_async(#root::dfir_pipes::pull::Pull::for_each(#lhs_input, |item| {
-                    ::std::collections::VecDeque::push_back(&mut #lhs_ident, item);
-                })).await;
-                let () = #work_fn_async(#root::dfir_pipes::pull::Pull::for_each(#rhs_input, |item| {
-                    ::std::collections::VecDeque::push_back(&mut #rhs_ident, item);
-                })).await;
+                let () = #drain_lhs;
+                let () = #drain_rhs;
 
                 let len = ::std::cmp::min(#lhs_ident.len(), #rhs_ident.len());
                 let iter = #lhs_ident.drain(..len).zip(#rhs_ident.drain(..len));

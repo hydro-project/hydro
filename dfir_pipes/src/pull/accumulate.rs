@@ -6,9 +6,9 @@ use core::task::Poll;
 
 use pin_project_lite::pin_project;
 
-use crate::Context;
 use crate::accum::AccumState;
 use crate::pull::{Iter, Pull, PullStep};
+use crate::{Context, No, RunSync};
 
 pin_project! {
     /// Future that eagerly drains a pull into an [`AccumState`], resolving to an [`Iter`] pull
@@ -75,26 +75,36 @@ where
     }
 }
 
+/// Synchronous when the input pull is: see [`RunSync`].
+impl<Prev, State> RunSync for Accumulate<Prev, State>
+where
+    Prev: for<'ctx> Pull<Ctx<'ctx> = (), CanPend = No>,
+    State: AccumState<Input = Prev::Item>,
+{
+    fn run_sync(self) -> Self::Output {
+        let mut this = core::pin::pin!(self);
+        let mut this = this.as_mut().project();
+        let mut state = this
+            .state
+            .take()
+            .expect("`Accumulate` run after completion.");
+        loop {
+            match this.prev.as_mut().pull(&mut ()) {
+                PullStep::Ready(item, _meta) => state.accumulate(item),
+                PullStep::Ended(_) => return crate::pull::iter(state.into_iter()),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use core::pin::pin;
     use core::task::{Poll, Waker};
 
-    use crate::pull::test_utils::TestPull;
+    use crate::pull::test_utils::{TestPull, assert_ready};
     use crate::pull::{Pull, PullStep};
-    use crate::{No, Yes};
-
-    /// Polls the given future to completion, expecting it to be ready immediately.
-    macro_rules! assert_ready {
-        ($fut:expr) => {{
-            let waker = Waker::noop();
-            let mut cx = core::task::Context::from_waker(waker);
-            let Poll::Ready(out) = pin!($fut).as_mut().poll(&mut cx) else {
-                panic!("expected future to be ready");
-            };
-            out
-        }};
-    }
+    use crate::{No, RunSync, Yes};
 
     // ========================================================================
     // Fold owned mode
@@ -103,7 +113,7 @@ mod tests {
     #[test]
     fn fold_owned_emits_single_value() {
         let pull = TestPull::items(1..=3);
-        let out = assert_ready!(pull.fold(0i32, |acc, x| *acc += x));
+        let out = assert_ready(pull.fold(0i32, |acc, x| *acc += x));
         let mut out = pin!(out);
         assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ready(6, ())));
         assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ended(_)));
@@ -112,7 +122,7 @@ mod tests {
     #[test]
     fn fold_owned_emits_initial_when_no_items() {
         let pull = TestPull::items(core::iter::empty::<i32>());
-        let out = assert_ready!(pull.fold(42i32, |acc, x| *acc += x));
+        let out = assert_ready(pull.fold(42i32, |acc, x| *acc += x));
         let mut out = pin!(out);
         assert!(matches!(
             out.as_mut().pull(&mut ()),
@@ -128,7 +138,7 @@ mod tests {
         struct NoClone(i32);
 
         let pull = TestPull::items([NoClone(1), NoClone(2)]);
-        let out = assert_ready!(pull.fold(NoClone(0), |acc, x| acc.0 += x.0));
+        let out = assert_ready(pull.fold(NoClone(0), |acc, x| acc.0 += x.0));
         let mut out = pin!(out);
         assert!(matches!(
             out.as_mut().pull(&mut ()),
@@ -146,7 +156,7 @@ mod tests {
         let mut acc = 0i32;
         {
             let pull = TestPull::items(1..=3);
-            let out = assert_ready!(pull.fold_ref(&mut acc, |acc, x| *acc += x));
+            let out = assert_ready(pull.fold_ref(&mut acc, |acc, x| *acc += x));
             let mut out = pin!(out);
             let PullStep::Ready(acc_ref, ()) = out.as_mut().pull(&mut ()) else {
                 panic!("expected `Ready`");
@@ -163,7 +173,7 @@ mod tests {
         let mut acc = 0i32;
         {
             let pull = TestPull::items(1..=3);
-            let _out = assert_ready!(pull.fold_ref(&mut acc, |acc, x| *acc += x));
+            let _out = assert_ready(pull.fold_ref(&mut acc, |acc, x| *acc += x));
         }
         assert_eq!(6, acc);
     }
@@ -175,7 +185,7 @@ mod tests {
     #[test]
     fn reduce_owned_emits_single_value() {
         let pull = TestPull::items(1..=3);
-        let out = assert_ready!(pull.reduce(|acc, x| *acc += x));
+        let out = assert_ready(pull.reduce(|acc, x| *acc += x));
         let mut out = pin!(out);
         assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ready(6, ())));
         assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ended(_)));
@@ -184,7 +194,7 @@ mod tests {
     #[test]
     fn reduce_owned_no_items_emits_nothing() {
         let pull = TestPull::items(core::iter::empty::<i32>());
-        let out = assert_ready!(pull.reduce(|acc, x| *acc += x));
+        let out = assert_ready(pull.reduce(|acc, x| *acc += x));
         let mut out = pin!(out);
         assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ended(_)));
     }
@@ -198,12 +208,12 @@ mod tests {
         let mut acc: Option<i32> = None;
         {
             let pull = TestPull::items([10]);
-            let _out = assert_ready!(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
+            let _out = assert_ready(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
         }
         assert_eq!(Some(10), acc);
         {
             let pull = TestPull::items([5]);
-            let out = assert_ready!(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
+            let out = assert_ready(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
             let mut out = pin!(out);
             let PullStep::Ready(acc_ref, ()) = out.as_mut().pull(&mut ()) else {
                 panic!("expected `Ready`");
@@ -219,7 +229,7 @@ mod tests {
     fn reduce_borrowed_replays_prior_state() {
         let mut acc: Option<i32> = Some(10);
         let pull = TestPull::items(core::iter::empty::<i32>());
-        let out = assert_ready!(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
+        let out = assert_ready(pull.reduce_ref(&mut acc, |acc, x| *acc += x));
         let mut out = pin!(out);
         let PullStep::Ready(acc_ref, ()) = out.as_mut().pull(&mut ()) else {
             panic!("expected `Ready`");
@@ -259,11 +269,23 @@ mod tests {
     #[test]
     fn accumulate_no_pend_input() {
         let pull: TestPull<i32, (), No, Yes, false> = TestPull::items(1..=4);
-        let out = assert_ready!(pull.reduce(|acc, x| *acc *= x));
+        let out = assert_ready(pull.reduce(|acc, x| *acc *= x));
         let mut out = pin!(out);
         assert!(matches!(
             out.as_mut().pull(&mut ()),
             PullStep::Ready(24, ())
         ));
+    }
+
+    /// `run_sync` gives the same result as awaiting, with no task context.
+    #[test]
+    fn accumulate_run_sync() {
+        let pull: TestPull<i32, (), No, Yes, false> = TestPull::items(1..=4);
+        let mut out = pin!(pull.fold(0i32, |acc, x| *acc += x).run_sync());
+        assert!(matches!(
+            out.as_mut().pull(&mut ()),
+            PullStep::Ready(10, ())
+        ));
+        assert!(matches!(out.as_mut().pull(&mut ()), PullStep::Ended(_)));
     }
 }

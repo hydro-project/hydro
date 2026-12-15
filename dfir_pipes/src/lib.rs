@@ -91,6 +91,49 @@ const fn mut_unit<'a>() -> &'a mut () {
     unsafe { core::ptr::NonNull::dangling().as_mut() }
 }
 
+/// A pipeline future which can be run to completion synchronously.
+///
+/// The futures which drive a pipeline ([`pull::SendPush`], [`pull::Accumulate`], [`pull::Next`],
+/// [`pull::ForEach`], [`pull::Collect`]) return `Pending` only when one of their pulls or pushes
+/// does. When every stage is statically synchronous — `Ctx = ()` and `CanPend = No` on all of
+/// them — the pipeline can be driven without a task context, an executor, or an `async` caller.
+/// This trait is implemented for exactly those cases; its bounds are what make calling
+/// [`Self::run_sync`] instead of `.await` a compile-time guarantee rather than a runtime check.
+///
+/// Implementations do not go through [`Future::poll`] at all. They drive the stages directly with
+/// `&mut ()` as the context, so no [`core::task::Waker`] is ever created. Since
+/// [`No`] is [`core::convert::Infallible`], the `Pending` variants of [`pull::PullStep`] and
+/// [`push::PushStep`] are uninhabited under these bounds, and the implementations simply have no
+/// `Pending` arm — the exhaustiveness checker proves it is not needed.
+///
+/// This lets synchronous dataflow code (e.g. generated code for a dataflow with no async
+/// operators) drive pipelines without any `async` machinery, and have the type checker reject a
+/// pending-capable stage rather than panic on it.
+///
+/// ```
+/// use dfir_pipes::RunSync;
+/// use dfir_pipes::pull::{self, Pull};
+///
+/// // `pull::iter` is `Ctx = (), CanPend = No`, so this pipeline can run without an executor.
+/// let sum = pull::iter(1..=4).fold(0, |acc, x| *acc += x).run_sync();
+/// assert_eq!(Some((10, ())), sum.next().run_sync());
+/// ```
+///
+/// A pipeline with a stage that may pend does not implement `RunSync`, so this is a type error
+/// rather than a panic:
+///
+/// ```compile_fail,E0277
+/// use dfir_pipes::RunSync;
+/// use dfir_pipes::pull::{self, Pull};
+///
+/// // `pull::pending()` is `CanPend = Yes`.
+/// let _ = pull::pending::<i32>().fold(0, |acc, x| *acc += x).run_sync();
+/// ```
+pub trait RunSync: Future {
+    /// Runs the future to completion synchronously.
+    fn run_sync(self) -> Self::Output;
+}
+
 /// Context trait for pull-based streams, allowing operators to be generic over
 /// synchronous (`()`) and asynchronous ([`core::task::Context`]) execution contexts.
 #[sealed]

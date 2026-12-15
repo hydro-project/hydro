@@ -125,3 +125,15 @@ pub fn assert_types<CanPend: Toggle, CanEnd: Toggle>(
     _: &impl Pull<CanPend = CanPend, CanEnd = CanEnd>,
 ) {
 }
+
+/// Polls `fut` once with a no-op waker, panicking unless it resolves immediately.
+///
+/// Test-only counterpart of [`crate::RunSync`]: it goes through [`Future::poll`] (so it exercises
+/// the async path) rather than requiring static `CanPend = No` bounds.
+pub fn assert_ready<Fut: Future>(fut: Fut) -> Fut::Output {
+    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
+    match core::pin::pin!(fut).poll(&mut cx) {
+        core::task::Poll::Ready(out) => out,
+        core::task::Poll::Pending => panic!("expected future to be ready"),
+    }
+}

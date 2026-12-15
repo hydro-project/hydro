@@ -41,7 +41,6 @@ pub const DEFER_SIGNAL: OperatorConstraints = OperatorConstraints {
                    root,
                    ident,
                    op_span,
-                   work_fn_async,
                    inputs,
                    is_pull,
                    ..
@@ -60,6 +59,8 @@ pub const DEFER_SIGNAL: OperatorConstraints = OperatorConstraints {
         let input = &inputs[0];
         let signal = &inputs[1];
 
+        let run_input = wc.run_eager(wc.inputs_may_pend[0], quote_spanned! {op_span=> fut});
+        let run_signal = wc.run_eager(wc.inputs_may_pend[1], quote_spanned! {op_span=> fut});
         let write_iterator = {
             quote_spanned! {op_span=>
                 // Eagerly consume input to ensure updated state.
@@ -67,13 +68,13 @@ pub const DEFER_SIGNAL: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input, |item| {
                         ::std::vec::Vec::push(&mut #buffer_ident, item);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_input;
                 }
 
                 let #signal_ident = {
                     // Short-circuit after first signal message.
                     let fut = #root::dfir_pipes::pull::Pull::next(#signal);
-                    #work_fn_async(fut).await.is_some()
+                    #run_signal.is_some()
                 };
 
                 let #ident = #root::dfir_pipes::pull::iter(if #signal_ident {

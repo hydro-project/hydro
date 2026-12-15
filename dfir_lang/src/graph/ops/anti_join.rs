@@ -40,7 +40,6 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
     write_fn: |wc @ &WriteContextArgs {
                    root,
                    op_span,
-                   work_fn_async,
                    ident,
                    is_pull,
                    inputs,
@@ -89,12 +88,14 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
         let input_neg = &inputs[0]; // N before P
         let input_pos = &inputs[1];
 
+        let run_neg = wc.run_eager(wc.inputs_may_pend[0], quote_spanned! {op_span=> fut});
+        let run_pos = wc.run_eager(wc.inputs_may_pend[1], quote_spanned! {op_span=> fut});
         let accum_neg = quote_spanned! {op_span=>
             let fut = #root::dfir_pipes::pull::Pull::for_each(#input_neg, |k| {
                 // Negative-side membership only; the "newly inserted" bool is unused.
                 let _ = #neg_ident.insert(k);
             });
-            let () = #work_fn_async(fut).await;
+            let () = #run_neg;
         };
 
         let write_iterator = if !pos_persist {
@@ -116,7 +117,7 @@ pub const ANTI_JOIN: OperatorConstraints = OperatorConstraints {
                     let fut = #root::dfir_pipes::pull::Pull::for_each(#input_pos, |kv| {
                         #pos_ident.push(kv);
                     });
-                    let () = #work_fn_async(fut).await;
+                    let () = #run_pos;
 
                     // Replay out of pos vec
                     let iter = ::std::iter::Iterator::filter(#pos_ident.iter(), |(k, _v)| {
