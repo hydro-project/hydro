@@ -181,7 +181,16 @@ where
     S: BuildHasher,
 {
     fn run_sync(self) -> Self::Output {
-        crate::poll_sync(self)
+        let mut this = core::pin::pin!(self);
+        let mut this = this.as_mut().project();
+        loop {
+            match this.prev.as_mut().pull(&mut ()) {
+                PullStep::Ready((key, item), _meta) => {
+                    this.accum.accumulate(this.hash_map.entry(key), item);
+                }
+                PullStep::Ended(_) => return,
+            }
+        }
     }
 }
 

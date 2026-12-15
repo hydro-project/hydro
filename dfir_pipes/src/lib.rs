@@ -96,10 +96,15 @@ const fn mut_unit<'a>() -> &'a mut () {
 /// The futures which drive a pipeline ([`pull::SendPush`], [`pull::Accumulate`], [`pull::Next`],
 /// [`pull::ForEach`], [`pull::Collect`]) return `Pending` only when one of their pulls or pushes
 /// does. When every stage is statically synchronous — `Ctx = ()` and `CanPend = No` on all of
-/// them — the future is guaranteed to resolve on its first poll, so it can be run without a task
-/// context, an executor, or an `async` caller. This trait is implemented for exactly those cases;
-/// its bounds are what make calling [`Self::run_sync`] instead of `.await` a compile-time
-/// guarantee rather than a runtime check.
+/// them — the pipeline can be driven without a task context, an executor, or an `async` caller.
+/// This trait is implemented for exactly those cases; its bounds are what make calling
+/// [`Self::run_sync`] instead of `.await` a compile-time guarantee rather than a runtime check.
+///
+/// Implementations do not go through [`Future::poll`] at all. They drive the stages directly with
+/// `&mut ()` as the context, so no [`core::task::Waker`] is ever created. Since
+/// [`No`] is [`core::convert::Infallible`], the `Pending` variants of [`pull::PullStep`] and
+/// [`push::PushStep`] are uninhabited under these bounds, and the implementations simply have no
+/// `Pending` arm — the exhaustiveness checker proves it is not needed.
 ///
 /// This lets synchronous dataflow code (e.g. generated code for a dataflow with no async
 /// operators) drive pipelines without any `async` machinery, and have the type checker reject a
@@ -127,19 +132,6 @@ const fn mut_unit<'a>() -> &'a mut () {
 pub trait RunSync: Future {
     /// Runs the future to completion synchronously.
     fn run_sync(self) -> Self::Output;
-}
-
-/// Polls `fut` once, with a no-op waker. For futures whose [`RunSync`] bounds guarantee they
-/// never pend, so the `Pending` arm is statically unreachable.
-#[doc(hidden)]
-pub fn poll_sync<Fut: Future>(fut: Fut) -> Fut::Output {
-    let mut cx = core::task::Context::from_waker(core::task::Waker::noop());
-    match core::pin::pin!(fut).poll(&mut cx) {
-        core::task::Poll::Ready(out) => out,
-        core::task::Poll::Pending => {
-            unreachable!("a `RunSync` future pended: its `CanPend = No` bounds should prevent this")
-        }
-    }
 }
 
 /// Context trait for pull-based streams, allowing operators to be generic over

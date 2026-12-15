@@ -57,7 +57,16 @@ where
     Func: FnMut(Item),
 {
     fn run_sync(self) -> Self::Output {
-        crate::poll_sync(self)
+        let mut this = core::pin::pin!(self);
+        let mut this = this.as_mut().project();
+        loop {
+            match this.prev.as_mut().pull(&mut ()) {
+                PullStep::Ready(item, _meta) => {
+                    let () = (this.func)(item);
+                }
+                PullStep::Ended(_) => return,
+            }
+        }
     }
 }
 

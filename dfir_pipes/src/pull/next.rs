@@ -3,7 +3,7 @@ use core::task::{Context, Poll};
 
 use pin_project_lite::pin_project;
 
-use crate::pull::Pull;
+use crate::pull::{Pull, PullStep};
 use crate::{No, RunSync};
 
 pin_project! {
@@ -47,7 +47,11 @@ where
     Prev: for<'ctx> Pull<Ctx<'ctx> = (), CanPend = No>,
 {
     fn run_sync(self) -> Self::Output {
-        crate::poll_sync(self)
+        let mut this = core::pin::pin!(self);
+        match this.as_mut().project().prev.pull(&mut ()) {
+            PullStep::Ready(item, meta) => Some((item, meta)),
+            PullStep::Ended(_) => None,
+        }
     }
 }
 

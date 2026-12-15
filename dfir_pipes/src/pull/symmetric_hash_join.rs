@@ -429,8 +429,9 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::{symmetric_hash_join, symmetric_hash_join_sync};
+    use crate::pull::test_utils::assert_ready;
     use crate::pull::{self, HalfSetJoinState, Pull};
-    use crate::{No, RunSync, poll_sync};
+    use crate::{No, RunSync};
 
     type State<V1, V2> = HalfSetJoinState<u32, V1, V2>;
     type Joined = (u32, (&'static str, i32));
@@ -460,7 +461,7 @@ mod tests {
             let (mut l1, mut r1) = (State::default(), State::default());
             let (mut l2, mut r2) = (State::default(), State::default());
 
-            let via_async = poll_sync(symmetric_hash_join(
+            let via_async = assert_ready(symmetric_hash_join(
                 lhs(),
                 rhs(),
                 &mut l1,

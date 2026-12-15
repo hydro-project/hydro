@@ -101,7 +101,27 @@ where
     Psh: for<'ctx> Push<Item, Meta, Ctx<'ctx> = (), CanPend = No>,
 {
     fn run_sync(self) -> Self::Output {
-        crate::poll_sync(self)
+        // Same protocol as `poll`, but driven in one shot with `&mut ()` as the context. The
+        // `Pending` variants are uninhabited (`CanPend = No`), so no arms are needed for them.
+        let mut this = core::pin::pin!(self);
+        let mut this = this.as_mut().project();
+        if !*this.pull_ended {
+            if !core::mem::replace(this.size_hinted, true) {
+                let hint = Pull::size_hint(&*this.pull);
+                this.push.as_mut().size_hint(hint);
+            }
+            loop {
+                let PushStep::Done = this.push.as_mut().poll_ready(&mut ());
+                match this.pull.as_mut().pull(&mut ()) {
+                    PullStep::Ready(item, meta) => this.push.as_mut().start_send(item, meta),
+                    PullStep::Ended(_) => {
+                        *this.pull_ended = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let PushStep::Done = this.push.as_mut().poll_finalize(&mut ());
     }
 }
 
