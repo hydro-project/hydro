@@ -67,7 +67,6 @@ pub mod weak_channel {
 }
 
 #[cfg(feature = "test_embedded")]
-#[cfg(feature = "test_embedded")]
 #[expect(
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
@@ -76,6 +75,28 @@ pub mod weak_channel {
 #[allow(unused_imports, unused_qualifications, missing_docs, non_snake_case)]
 pub mod singleton_input {
     include!(concat!(env!("OUT_DIR"), "/singleton_input.rs"));
+}
+
+/// [`hydro_test::embedded::stream_client`], a host-driven state machine measured by
+/// `benches/stream_client.rs`. Generated code is not clippy-clean
+/// (<https://github.com/hydro-project/hydro/issues/3234>), so clippy is allowed on it as an
+/// embedding application would have to.
+#[cfg(feature = "test_embedded")]
+#[expect(
+    clippy::allow_attributes,
+    clippy::allow_attributes_without_reason,
+    reason = "generated code"
+)]
+#[allow(
+    unused_imports,
+    unused_qualifications,
+    missing_docs,
+    non_snake_case,
+    clippy::all,
+    clippy::pedantic
+)]
+pub mod stream_client_embedded {
+    include!(concat!(env!("OUT_DIR"), "/stream_client.rs"));
 }
 
 #[cfg(feature = "test_embedded")]
@@ -911,5 +932,158 @@ mod tests {
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].0.get_raw_id(), 7);
         assert_eq!(received[0].1, "hello");
+    }
+
+    // --- stream_client (cluster <-> cluster; a host-driven state machine, see
+    // `benches/stream_client.rs` for the host) ---
+    // The host pushes one item at a time and runs the graph synchronously after each, as the
+    // bench does: an `Open` on the first tick, the server's acceptance, data on the stream, then an
+    // `Ack` once the host is half a window past the acceptance.
+    #[test]
+    fn test_stream_client() {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        use hydro_test::embedded::stream_client::{
+            ClientConfig, Control, Data, Decision, HostTick,
+        };
+
+        const SERVER: u32 = 7;
+        let config = ClientConfig {
+            window: 256,
+            keepalive: 100,
+        };
+
+        let ticks = Rc::new(RefCell::new(std::collections::VecDeque::<HostTick>::new()));
+        let control = Rc::new(RefCell::new(
+            std::collections::VecDeque::<(u32, Control)>::new(),
+        ));
+        let data = Rc::new(RefCell::new(
+            std::collections::VecDeque::<(u32, Data)>::new(),
+        ));
+        let accepted = Rc::new(RefCell::new(Vec::<Data>::new()));
+        let decisions = Rc::new(RefCell::new(Vec::<(u32, Decision)>::new()));
+
+        /// Pulls from a shared queue; `Pending` only ends this tick's pull.
+        fn queue<T>(
+            queue: Rc<RefCell<std::collections::VecDeque<T>>>,
+        ) -> impl dfir_rs::futures::Stream<Item = T> + 'static
+        where
+            T: 'static,
+        {
+            stream::poll_fn(move |_| match queue.borrow_mut().pop_front() {
+                Some(item) => std::task::Poll::Ready(Some(item)),
+                None => std::task::Poll::Pending,
+            })
+        }
+
+        let (accepted_sink, decision_sink) = (Rc::clone(&accepted), Rc::clone(&decisions));
+        let mut graph = crate::stream_client_embedded::stream_client(
+            crate::stream_client_embedded::stream_client::EmbeddedInputs {
+                ticks: in_memory(queue(Rc::clone(&ticks))),
+                config,
+            },
+            crate::stream_client_embedded::stream_client::EmbeddedOutputs {
+                accepted: EmbeddedOutputChannel::new(
+                    move |item| accepted_sink.borrow_mut().push(item),
+                    Acknowledgements::new().no_order(),
+                ),
+            },
+            crate::stream_client_embedded::stream_client::EmbeddedNetworkIn {
+                control: EmbeddedNetworkInputChannel::new(
+                    queue(Rc::clone(&control)),
+                    ChannelConfiguration::new(
+                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
+                    ),
+                    Promises::new(),
+                ),
+                data: EmbeddedNetworkInputChannel::new(
+                    queue(Rc::clone(&data)),
+                    ChannelConfiguration::new(
+                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
+                    ),
+                    Promises::new(),
+                ),
+            },
+            crate::stream_client_embedded::stream_client::EmbeddedNetworkOut {
+                decisions: EmbeddedNetworkOutputChannel::new(
+                    move |item| decision_sink.borrow_mut().push(item),
+                    ChannelConfiguration::new(
+                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
+                    ),
+                    Acknowledgements::new(),
+                ),
+            },
+        )
+        .into_erased_sync();
+
+        let tick = |now: u64, next_seq: u64, open_to: Option<u32>| HostTick {
+            now,
+            next_seq,
+            open_to,
+        };
+        let record = |first_seq: u64| Data {
+            stream: 1,
+            first_seq,
+            count: 15,
+            payload: [1, 2],
+        };
+
+        // A tick that asks for a stream opens one.
+        ticks.borrow_mut().push_back(tick(0, 1_000, Some(SERVER)));
+        graph.run_available_sync();
+        assert_eq!(
+            decisions.borrow_mut().drain(..).collect::<Vec<_>>(),
+            vec![(
+                SERVER,
+                Decision::Open {
+                    stream: 1,
+                    start: 1_000
+                }
+            )]
+        );
+
+        // Data before the acceptance is not on an open stream, so it is dropped.
+        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.run_available_sync();
+        assert!(accepted.borrow().is_empty());
+
+        // The acceptance opens the stream; data is now accepted, and a duplicate is accepted again.
+        control.borrow_mut().push_back((
+            SERVER,
+            Control {
+                stream: 1,
+                start: 1_000,
+                accepted: true,
+            },
+        ));
+        graph.run_available_sync();
+        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.run_available_sync();
+        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.run_available_sync();
+        assert_eq!(
+            accepted.borrow_mut().drain(..).collect::<Vec<_>>(),
+            vec![record(1_000), record(1_000)]
+        );
+
+        // No progress, no timer: nothing to send. Half a window of progress: an `Ack`.
+        ticks.borrow_mut().push_back(tick(1, 1_000, None));
+        graph.run_available_sync();
+        assert!(decisions.borrow().is_empty());
+        ticks
+            .borrow_mut()
+            .push_back(tick(2, 1_000 + config.window / 2, None));
+        graph.run_available_sync();
+        assert_eq!(
+            decisions.borrow_mut().drain(..).collect::<Vec<_>>(),
+            vec![(
+                SERVER,
+                Decision::Ack {
+                    stream: 1,
+                    up_to: 1_000 + config.window / 2
+                }
+            )]
+        );
     }
 }

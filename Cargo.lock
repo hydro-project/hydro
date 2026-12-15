@@ -2889,6 +2889,7 @@ dependencies = [
 name = "hydro_test_embedded"
 version = "0.0.0"
 dependencies = [
+ "criterion",
  "dfir_rs",
  "hydro_build_utils",
  "hydro_lang",

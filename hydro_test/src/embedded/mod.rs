@@ -6,3 +6,4 @@ pub mod named_members;
 pub mod o2m_broadcast;
 pub mod o2m_demux_embedded;
 pub mod self_id;
+pub mod stream_client;
