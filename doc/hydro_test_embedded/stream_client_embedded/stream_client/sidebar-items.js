@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["incoming","inputs","outgoing","outputs"],"struct":["EmbeddedInputs","EmbeddedNetworkIn","EmbeddedNetworkOut","EmbeddedOutputs"]};
