@@ -35,7 +35,6 @@ pub fn resolve_futures_writer(
         root,
         context,
         op_span,
-        work_fn_async,
         ident,
         inputs,
         outputs,
@@ -86,26 +85,34 @@ pub fn resolve_futures_writer(
             quote_spanned! {op_span=> #root::dfir_pipes::pull::PullStep::<_, _, #root::dfir_pipes::No, _>::ended() }
         };
 
+        // Non-blocking: ensure the queue starts, by polling it exactly once with `#context`'s waker
+        // (which never pends). This unfortunately means we also need to store the result of the
+        // first poll in `first_item_opt`. Blocking: the task context is only available inside the
+        // `poll_fn` below, which polls the queue regardless, so no kick is needed.
+        let first_item_opt = if blocking {
+            quote_spanned! {op_span=> ::std::option::Option::None }
+        } else {
+            quote_spanned! {op_span=>
+                match #root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx) {
+                    ::std::task::Poll::Ready(opt) => opt,
+                    ::std::task::Poll::Pending => ::std::option::Option::None,
+                }
+            }
+        };
+
+        // Accumulate all futures from the input. This is the operator's eager step, which may only
+        // pend through its input (see `OperatorWriteOutput::may_pend`).
+        let accumulate = wc.run_eager(wc.inputs_may_pend[0], quote_spanned! {op_span=>
+            #root::dfir_pipes::pull::Pull::for_each(#input, |fut| {
+                ::std::iter::Extend::extend(&mut #futures_ident, ::std::iter::once(fut));
+            })
+        });
+
         quote_spanned! {op_span=>
             {
-                let first_item_opt = #work_fn_async(async {
-                    // Accumulate all futures.
-                    let () = #root::dfir_pipes::pull::Pull::for_each(#input, |fut| {
-                        ::std::iter::Extend::extend(&mut #futures_ident, ::std::iter::once(fut));
-                    }).await;
+                #accumulate;
 
-                    // Ensure the queue starts, by polling it exactly once. The `poll_fn` wrapper
-                    // always returns `Ready`, so this eager step only pends through its input (see
-                    // `OperatorWriteOutput::may_pend`).
-                    // This unfortunately means we also need to store the result of the first poll in `first_item_opt`.
-                    if let ::std::task::Poll::Ready(opt) = ::std::future::poll_fn(
-                        |_cx| ::std::task::Poll::Ready(#root::futures::stream::Stream::poll_next(::std::pin::Pin::new(&mut #futures_ident), #task_cx))
-                    ).await {
-                        opt
-                    } else {
-                        ::std::option::Option::None
-                    }
-                }).await;
+                let first_item_opt = #first_item_opt;
 
                 #root::dfir_pipes::pull::Pull::chain(
                     #root::dfir_pipes::pull::iter(first_item_opt),
