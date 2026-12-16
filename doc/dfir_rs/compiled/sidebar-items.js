@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"mod":["pull","push"]};
+window.SIDEBAR_ITEMS = {"mod":["push"]};

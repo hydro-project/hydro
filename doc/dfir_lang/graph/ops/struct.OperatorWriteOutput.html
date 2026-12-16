@@ -7,7 +7,7 @@
 }</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>The code generated and returned by a <a href="struct.OperatorConstraints.html#structfield.write_fn" title="field dfir_lang::graph::ops::OperatorConstraints::write_fn"><code>OperatorConstraints::write_fn</code></a>.</p>
 <p>This type intentionally does not implement <a href="https://doc.rust-lang.org/nightly/core/default/trait.Default.html" title="trait core::default::Default"><code>Default</code></a>. Constructing it with
 <code>..</code> or <code>..Default::default()</code> silently drops newly added fields (this once
-dropped <code>write_tick_end</code> from <code>lattice_reduce</code>). List every field explicitly
+dropped <code>write_tick_end</code> from an operator). List every field explicitly
 when constructing or destructuring.</p>
 </div></details><h2 id="fields" class="fields section-header">Fields<a href="#fields" class="anchor">§</a></h2><span id="structfield.write_prologue" class="structfield section-header"><a href="#structfield.write_prologue" class="anchor field">§</a><code>write_prologue: <a class="struct" href="https://docs.rs/proc-macro2/1.0.107/proc_macro2/struct.TokenStream.html" title="struct proc_macro2::TokenStream">TokenStream</a></code></span><div class="docblock"><p>Code which runs once outside any subgraphs to set up external state
 (channels, network connections, etc.) to be used by the subgraph.</p>
