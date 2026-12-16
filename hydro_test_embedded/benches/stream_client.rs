@@ -1,12 +1,13 @@
 //! What the generated dataflow adds to each event of a host-driven state machine.
 //!
 //! [`hydro_test::embedded::stream_client`] is a protocol state machine a host runs through Hydro:
-//! on each event the host puts one item into an input, runs the graph with
-//! [`Dfir::run_available_sync`](dfir_rs::scheduled::context::Dfir::run_available_sync), and
-//! takes at most one item from each output. The `state_machine` variants call the same
+//! on each event the host pushes one item into an input `Vec` of the graph's
+//! [`EmbeddedIo`](hydro_test_embedded::stream_client_embedded::stream_client::EmbeddedIo), runs
+//! the graph with [`Dfir::run_available_sync`](dfir_rs::scheduled::context::Dfir::run_available_sync),
+//! and pops at most one item from each output `Vec`. The `state_machine` variants call the same
 //! [`ClientState`] directly and are the floor; the `embedded` variants go through the graph, so
 //! their difference is the cost of the scheduler, the handoffs, the three `batch`es, the
-//! `state_null` + `by_mut` state and the embedded channels, per event.
+//! `state_null` + `by_mut` state, the per-tick input drains and the embedded channels, per event.
 //!
 //! Three events, each on an open stream and none sending anything the state machine does not:
 //! - `data`: one run of records, accepted.
@@ -15,11 +16,7 @@
 //!
 //! Run with `cargo bench -p hydro_test_embedded --features test_embedded --bench stream_client`.
 
-use std::cell::Cell;
 use std::hint::black_box;
-use std::pin::Pin;
-use std::rc::Rc;
-use std::task::{Context, Poll};
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use dfir_rs::scheduled::context::DfirErasedSync;
@@ -45,66 +42,25 @@ const CONFIG: ClientConfig = ClientConfig {
 /// Half the window, so every tick that advances this far owes an acknowledgement.
 const HALF_WINDOW: u64 = CONFIG.window / 2;
 
-/// Holds at most one item passing between the host and the graph, so no event allocates.
+/// The host's side of the generated client graph. The graph owns its I/O: each input and output
+/// is a `Vec` field of its `EmbeddedIo`, which the host reaches through `io_mut()` between runs.
+/// Network channels carry the peer's raw member id (`u32`) at the host boundary.
 ///
-/// One slot is enough because the host runs the graph as soon as it gives it an input, and each
-/// run emits at most one item per output, which the host takes before the next run. As an input
-/// `Stream`, `Pending` only ends this tick's pull: the graph polls every input on each tick, so
-/// it needs no waker.
-struct Mailbox<T>(Rc<Cell<Option<T>>>);
-
-impl<T> Mailbox<T> {
-    fn new() -> Self {
-        Self(Rc::new(Cell::new(None)))
-    }
-
-    fn share(&self) -> Self {
-        Self(Rc::clone(&self.0))
-    }
-
-    fn put(&self, item: T) {
-        assert!(
-            self.0.replace(Some(item)).is_none(),
-            "mailbox for {} already holds an item",
-            std::any::type_name::<T>()
-        );
-    }
-
-    fn take(&self) -> Option<T> {
-        self.0.take()
-    }
-}
-
-impl<T> dfir_rs::futures::Stream for Mailbox<T> {
-    type Item = T;
-
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<T>> {
-        self.take()
-            .map_or(Poll::Pending, |item| Poll::Ready(Some(item)))
-    }
-}
-
-/// The host's side of the generated client graph. Network channels carry the peer's raw member
-/// id (`u32`) at the host boundary.
+/// On each event the host pushes one item into an input `Vec`, runs the graph, and pops at most
+/// one item from each output `Vec`. The graph drains its inputs and the host pops its outputs,
+/// so every `Vec` keeps its capacity and, once warmed up, no event allocates.
 struct Host {
-    graph: DfirErasedSync<()>,
-    ticks: Mailbox<HostTick>,
-    control: Mailbox<(u32, Control)>,
-    data: Mailbox<(u32, Data)>,
-    accepted: Mailbox<Data>,
-    decisions: Mailbox<(u32, Decision)>,
+    graph: DfirErasedSync<(), stream_client::EmbeddedIo>,
 }
 
 impl Host {
     fn new() -> Self {
-        let (ticks, control, data) = (Mailbox::new(), Mailbox::new(), Mailbox::new());
-        let (accepted, decisions) = (Mailbox::new(), Mailbox::new());
-        let (accepted_sink, decision_sink) = (accepted.share(), decisions.share());
-
+        let weak = || EMBEDDED.may_reorder().may_duplicate().may_delay_forever();
         let graph = stream_client(
-            stream_client::EmbeddedInputs {
-                ticks: EmbeddedInputChannel::new(
-                    ticks.share(),
+            stream_client::EmbeddedSingletons { config: CONFIG },
+            stream_client::EmbeddedIo {
+                in_ticks: EmbeddedInputChannel::new(
+                    Vec::new(),
                     Promises::new()
                         .total_order(manual_proof!(
                             /// The host pushes one tick per iteration, in iteration order.
@@ -113,66 +69,54 @@ impl Host {
                             /// Each tick is one iteration's snapshot, pushed once.
                         )),
                 ),
-                config: CONFIG,
-            },
-            stream_client::EmbeddedOutputs {
-                accepted: EmbeddedOutputChannel::new(
-                    move |item| accepted_sink.put(item),
+                out_accepted: EmbeddedOutputChannel::new(
+                    Vec::new(),
                     Acknowledgements::new().no_order(),
                 ),
-            },
-            stream_client::EmbeddedNetworkIn {
-                control: EmbeddedNetworkInputChannel::new(
-                    control.share(),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_in_control: EmbeddedNetworkInputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Promises::new(),
                 ),
-                data: EmbeddedNetworkInputChannel::new(
-                    data.share(),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_in_data: EmbeddedNetworkInputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Promises::new(),
                 ),
-            },
-            stream_client::EmbeddedNetworkOut {
-                decisions: EmbeddedNetworkOutputChannel::new(
-                    move |item| decision_sink.put(item),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_out_decisions: EmbeddedNetworkOutputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Acknowledgements::new(),
                 ),
             },
         );
-
         Self {
             graph: graph.into_erased_sync(),
-            ticks,
-            control,
-            data,
-            accepted,
-            decisions,
         }
     }
 
     fn run_tick(&mut self, tick: HostTick) -> Option<Decision> {
-        self.ticks.put(tick);
+        self.graph.io_mut().in_ticks.push(tick);
         self.graph.run_available_sync();
-        self.decisions.take().map(|(_, decision)| decision)
+        let decisions = &mut self.graph.io_mut().net_out_decisions;
+        debug_assert!(decisions.len() <= 1, "at most one decision per tick");
+        decisions.pop().map(|(_, decision)| decision)
     }
 
     fn feed_control(&mut self, message: Control) {
-        self.control.put((SERVER, message));
+        self.graph.io_mut().net_in_control.push((SERVER, message));
         self.graph.run_available_sync();
     }
 
     fn feed_data(&mut self, message: Data) -> Option<Data> {
-        self.data.put((SERVER, message));
+        self.graph.io_mut().net_in_data.push((SERVER, message));
         self.graph.run_available_sync();
-        self.accepted.take()
+        let accepted = &mut self.graph.io_mut().out_accepted;
+        debug_assert!(
+            accepted.len() <= 1,
+            "at most one accepted run per data message"
+        );
+        accepted.pop()
     }
 }
 
