@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1797433344479,
+  "lastUpdate": 1797449099710,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -330962,6 +330962,234 @@
           {
             "name": "embedded/stream_client/tick_ack/embedded",
             "value": 66,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mingwei.samuel@gmail.com",
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "1a3f2dfacd1f3a21cac5f3ae4d38199c44f98c60",
+          "message": "perf(dfir_lang): emit a synchronous tick closure when nothing in the dataflow may pend (#3420)\n\n[ci-bench]\n\nBuilds on the previous PR (pipeline futures run via `RunSync`). When\n`DfirGraph::may_pend()` is false — no `is_async` operator and no pending\npivot/eager step anywhere — the generated tick is now a plain\n`move |df: &mut Context<_>| -> bool` wrapped in `TickClosureSyncFn`,\ninstead\nof `async move` wrapped in `TickClosureAsyncFn`. This removes the\ngenerator\nstate machine around the whole tick; the embedded codegen snapshots now\ncontain zero `async`/`await` tokens. Dataflows that can pend are\nunchanged.\n\ndfir_lang/src/graph/meta_graph.rs\n- `as_code_with_options`: compute `tick_may_pend = self.may_pend()`\nonce; pick\n  `asyncness` (`async` / empty), the wrapper (`TickClosureAsyncFn` /\n  `TickClosureSyncFn`), and whether to emit the\n  `clippy::await_holding_refcell_ref` allow.\n- Metrics instrumentation: in a sync tick, use\n`metrics::instrument_subgraph_sync(sg_metrics, || { body })` instead of\n  `InstrumentSubgraph::new(async { body }, sg_metrics).await`.\n- Updated `as_code` docs.\n- Tests (`pend_tests`): `sync_dataflow_has_no_async` (join + fold +\nflatten\ngraph → `TickClosureSyncFn`, no `async`/`await` idents in the output)\nand\n`async_dataflow_keeps_async` (dest_sink → `TickClosureAsyncFn`, has\n`await`).\n\ndfir_rs/src/scheduled/context.rs\n- Bug fix surfaced by this change: `TickClosureSyncFn`'s\n`TickClosureAsync`\nadapter was `ready((self.func)(ctx))`, which ran the tick *when the\nfuture\nwas constructed* rather than when polled. The sim's\n`panic_guard::guard_tick`\nonly catches panics inside `poll`, so program panics escaped the dylib\nand\naborted (4 `sim::tests::dylib_panic::*` SIGABRTs, 2 hydro_test\nfailures).\n  Now an `async fn` — lazy like any other future. Added\n  `sync_fn_call_tick_is_lazy` regression test.\n\n\nhydro_test/src/local/snapshots/capitalize_embedded_codegen{,_flame_attribution}.snap\n- Re-blessed: `move |df|`, `TickClosureSyncFn::new(...)`, no `await`\nallow.\n\nVerified: dfir_rs 326 tests (every non-pending graph now compiles as a\nsync\nclosure, incl. trybuild stderr unchanged), hydro_test_embedded 18\n(`--features test_embedded`), hydro_lang 383 (deploy,sim), hydro_test 70\n(deploy/sim snapshots unchanged), clippy `-D warnings` on\nno-default/all/deploy+sim, nightly fmt, rustdoc `-D warnings`.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-16T11:05:18-08:00",
+          "tree_id": "a81cc3de9ff24d2bb8098ae2ad4c57746f51cee7",
+          "url": "https://github.com/hydro-project/hydro/commit/1a3f2dfacd1f3a21cac5f3ae4d38199c44f98c60"
+        },
+        "date": 1797449099635,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 668690,
+            "range": "± 3396",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 4105452,
+            "range": "± 45558",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 4158023,
+            "range": "± 96949",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 7581,
+            "range": "± 178",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 3779334,
+            "range": "± 723194",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 567912,
+            "range": "± 79938",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 662714,
+            "range": "± 9950",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 64287959,
+            "range": "± 1895745",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 3358024,
+            "range": "± 113974",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 41141059,
+            "range": "± 339450",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 4025289,
+            "range": "± 14617",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 3526585,
+            "range": "± 61018",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 39251843,
+            "range": "± 559819",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 7304,
+            "range": "± 38",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 19946,
+            "range": "± 177",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 7303,
+            "range": "± 45",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 7297,
+            "range": "± 58",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 353994,
+            "range": "± 11971",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 50945,
+            "range": "± 362",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 38227,
+            "range": "± 296",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 34788,
+            "range": "± 1656",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 7312,
+            "range": "± 85",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1390,
+            "range": "± 71",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 75784,
+            "range": "± 661",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 78395,
+            "range": "± 468",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 6128,
+            "range": "± 41",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 14823,
+            "range": "± 199",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 17754,
+            "range": "± 232",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 5122,
+            "range": "± 39",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 278940,
+            "range": "± 2003.6",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1196102.4,
+            "range": "± 92504.86",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 89,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 75,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 78,
             "range": "± 0",
             "unit": "ns/iter"
           }
