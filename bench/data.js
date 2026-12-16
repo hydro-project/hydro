@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = 
 {
-  "lastUpdate": 1797379237280,
+  "lastUpdate": 1797382386752,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -330517,6 +330517,234 @@ window.BENCHMARK_DATA =
             "value": 1213321,
             "range": "± 11063.55",
             "unit": "ops/s"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mingwei.samuel@gmail.com",
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": false,
+          "id": "2a8bd899e94ec780cee6316e9ab8151afb230817",
+          "message": "perf(hydro_test_embedded): per-event cost of a host-driven embedded state machine, tracked in CI (#3423)\n\n[ci-bench]\n\nA microbenchmark in the shape of an application that runs a protocol\nstate\nmachine through an embedded Hydro graph instead of calling it directly:\non each\nevent the host puts one item into an input, runs the graph with\n`run_available_sync`, and takes at most one item from each output. It\nisolates\nwhat the generated dataflow adds per event -- scheduler, handoffs,\n`batch`es,\n`state_null` + `by_mut` state, `source_stream` inputs and embedded\nchannels --\nfrom the state machine's own work, so changes to codegen and the runtime\n(e.g.\nreplacing the handoff buffer allocation) can be measured without an\nembedder.\n\n- `hydro_test::embedded::stream_client`: a client cluster with three\nhost-pushed inputs (ticks, and control/data messages demuxed from a\nserver\ncluster over weak `EMBEDDED` channels) and a config singleton; one\n`sliced!`\nwith three `use::batch`es, `state_null::<Optional<ClientState>>` stepped\nby\nthree `by_mut` accesses in source order, the slice's `last()` tick\ndeciding;\ndecisions demuxed back to a server, accepted records handed to the host.\n`ClientState` is a ~60-line generic \"open one stream, ack every half\nwindow\"\n  machine.\n- `hydro_test_embedded/benches/stream_client.rs`: a one-slot `Mailbox`\nhost\nover `DfirErasedSync`, and criterion groups `data` / `tick_idle` /\n`tick_ack`,\neach as `state_machine` (direct call, the floor) vs `embedded` (through\nthe\n  graph). `required-features = [\"test_embedded\"]`.\n- `hydro_test_embedded::stream_client_embedded` includes the generated\ncode\n(clippy allowed on it, hydro-project/hydro#3234) and\n`test_stream_client`\n  drives open -> accept -> data -> idle tick -> ack synchronously, so CI\n  exercises the flow although benches do not run.\n- `benchmark.yml` runs the three `embedded/stream_client/*/embedded`\nbenches\n(bencher format) so they are tracked in the gh-pages benchmark history\nwith\npaxos/raft. The `state_machine` floors are not affected by Hydro, so\nthey are\n  left to local runs.\n- Drops a doubled `#[cfg(feature = \"test_embedded\")]` on\n`singleton_input`.\n\nOn a Xeon 8375C, one core, fat LTO:\n\n    event      state_machine   embedded\n    data              6.0 ns    75.3 ns\n    tick_idle         1.1 ns    60.0 ns\n    tick_ack          1.4 ns    66.3 ns\n\nRun with `cargo bench -p hydro_test_embedded --features test_embedded\n--bench stream_client`.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>\nCo-authored-by: Copilot Autofix powered by AI <175728472+Copilot@users.noreply.github.com>",
+          "timestamp": "2026-12-15T23:30:15Z",
+          "tree_id": "1b995ea482beb39fd7408225644e2ec55e19274a",
+          "url": "https://github.com/hydro-project/hydro/commit/2a8bd899e94ec780cee6316e9ab8151afb230817"
+        },
+        "date": 1797382386674,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 522592,
+            "range": "± 6607",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 3329590,
+            "range": "± 36277",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 3165609,
+            "range": "± 31780",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 5264,
+            "range": "± 85",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 3163091,
+            "range": "± 24089",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 359764,
+            "range": "± 1253",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 520948,
+            "range": "± 22090",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 42768679,
+            "range": "± 333040",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 2897665,
+            "range": "± 20700",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 29344229,
+            "range": "± 778802",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 3138107,
+            "range": "± 45665",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 3135718,
+            "range": "± 18642",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 30172784,
+            "range": "± 262536",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 5675,
+            "range": "± 30",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 15766,
+            "range": "± 97",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 5696,
+            "range": "± 136",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 5656,
+            "range": "± 50",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 304116,
+            "range": "± 3719",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 39219,
+            "range": "± 135",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 31323,
+            "range": "± 106",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 11261,
+            "range": "± 122",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 5686,
+            "range": "± 35",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1098,
+            "range": "± 56",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 58067,
+            "range": "± 216",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 57618,
+            "range": "± 134",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 4935,
+            "range": "± 33",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 10387,
+            "range": "± 47",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 13976,
+            "range": "± 124",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 3922,
+            "range": "± 55",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 368580,
+            "range": "± 1235.15",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1375276.8,
+            "range": "± 20164.96",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 70,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 58,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 63,
+            "range": "± 0",
+            "unit": "ns/iter"
           }
         ]
       }
