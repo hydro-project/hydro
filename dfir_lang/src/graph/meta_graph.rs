@@ -1271,9 +1271,6 @@ impl DfirGraph {
     ) -> Result<(TokenStream, PendAnalysis), Diagnostics> {
         let df = Ident::new(GRAPH, Span::call_site());
         let context = Ident::new(CONTEXT, Span::call_site());
-        // Tick-local bump-allocated Vec handoff declarations (inside the tick closure).
-        let bump_ident = Ident::new("__dfir_bump", Span::call_site());
-
         // 1. Collect all handoff nodes.
         let handoff_nodes = self
             .nodes
@@ -1290,8 +1287,7 @@ impl DfirGraph {
             .collect::<Vec<_>>();
 
         // Determine which handoff nodes are tick-boundary (defer_tick) back-edges.
-        // These must remain as captured Vec<T> since they persist across ticks.
-        // All other Vec handoffs will be bump-allocated (tick-local).
+        // These are double-buffered (`buf` and `back`) since their contents persist across ticks.
         let back_edge_hoffs_and_lazyness = handoff_nodes
             .iter()
             .map(|&(node_id, _, _)| node_id)
@@ -1357,6 +1353,22 @@ impl DfirGraph {
                         let mut #buf_ident = ::std::vec::Vec::new();
                     },
                 })
+            })
+            .collect::<Vec<_>>();
+
+        // Intra-tick `Vec` handoff buffers (neither back-edge nor retaining): declared outside the
+        // tick closure so each buffer's allocation is reused across ticks, therefore each tick
+        // `clear()`s the buffer at its declaration point instead of allocating a new one.
+        let intra_tick_vec_buf_idents = handoff_nodes
+            .iter()
+            .filter(|&&(hoff_id, kind, _)| {
+                HandoffKind::Vec == kind
+                    && !back_edge_hoffs_and_lazyness.contains_key(hoff_id)
+                    && !retain_hoffs.contains_key(&hoff_id)
+            })
+            .map(|&(hoff_id, _kind, (src_span, dst_span))| {
+                let span = src_span.join(dst_span).unwrap_or(src_span);
+                self.hoff_buf_ident(hoff_id, span)
             })
             .collect::<Vec<_>>();
 
@@ -1533,11 +1545,13 @@ impl DfirGraph {
                                 };
                                 match kind {
                                     HandoffKind::Vec => quote_spanned! {span=>
-                                        let mut #buf_ident = #root::bumpalo::collections::Vec::new_in(&#bump_ident);
+                                        #buf_ident.clear();
                                     },
-                                    HandoffKind::Singleton | HandoffKind::Optional => quote_spanned! {span=>
-                                        let mut #buf_ident = ::std::option::Option::None;
-                                    },
+                                    HandoffKind::Singleton | HandoffKind::Optional => {
+                                        quote_spanned! {span=>
+                                            let mut #buf_ident = ::std::option::Option::None;
+                                        }
+                                    }
                                 }
                             });
                             let target = if let Some((_, body)) = loop_stack.last_mut() {
@@ -2284,7 +2298,8 @@ impl DfirGraph {
                 // Create the handoffs we are about to push to (send).
                 // Exit handoffs (sender inside a loop, receiver in parent) are already declared
                 // before the while loop, so skip them here.
-                let send_hoff_make_code = send_buf_idents.iter()
+                let send_hoff_make_code = send_buf_idents
+                    .iter()
                     .zip(send_kinds.iter())
                     .zip(send_hoffs.iter())
                     .filter_map(|((buf_ident, &kind), &hoff_id)| {
@@ -2317,33 +2332,23 @@ impl DfirGraph {
                                 None
                             } else {
                                 Some(match kind {
+                                    // Intra-tick `Vec` buffers are declared outside the tick
+                                    // closure to reuse their allocation; clear any items left
+                                    // undelivered by an earlier run (e.g. a lazy loop input whose
+                                    // loop did not fire).
                                     HandoffKind::Vec => quote_spanned! {span=>
-                                        let mut #buf_ident = #root::bumpalo::collections::Vec::new_in(&#bump_ident);
+                                        #buf_ident.clear();
                                     },
-                                    HandoffKind::Singleton | HandoffKind::Optional => quote_spanned! {span=>
-                                        let mut #buf_ident = ::std::option::Option::None;
-                                    },
+                                    HandoffKind::Singleton | HandoffKind::Optional => {
+                                        quote_spanned! {span=>
+                                            let mut #buf_ident = ::std::option::Option::None;
+                                        }
+                                    }
                                 })
                             }
                         }
                     })
                     .collect::<Vec<_>>();
-                // Drop the handoffs we just drained (recv).
-                // TODO(mingwei): we could use `.into_iter()` instead of `.drain(..)` to consume the handoffs directly.
-                // This only works for handoffs within the tick, though, not `defer_tick` handoffs.
-                let recv_hoff_drop_code = recv_buf_idents
-                    .iter()
-                    .zip(recv_hoffs.iter())
-                    .filter(|&(_, &hoff_id)| {
-                        !back_edge_hoffs_and_lazyness.contains_key(hoff_id)
-                            && !retain_hoffs.contains_key(&hoff_id)
-                    })
-                    .map(|(buf_ident, _)| {
-                        let span = buf_ident.span();
-                        quote_spanned! {span=>
-                            let _ = #buf_ident;
-                        }
-                    });
 
                 // The subgraph body: set up ports, run the operators' pull/push pipeline.
                 let sg_body = quote! {
@@ -2402,9 +2407,6 @@ impl DfirGraph {
                     {
                         #run_sg
                     }
-
-                    // Drop the handoffs we just drained (recv).
-                    #( #recv_hoff_drop_code )*
                 };
                 if let Some((_, body)) = loop_stack.last_mut() {
                     body.extend(sg_block);
@@ -2592,8 +2594,9 @@ impl DfirGraph {
                 // append-only `Vec<T>`. See `RetainKind`.
                 #( #retain_buf_decls )*
 
-                // Bump allocator for handoffs (except for back-edge handoffs, above).
-                let mut #bump_ident = #root::bumpalo::Bump::new();
+                // Intra-tick `Vec` handoff buffers: declared outside the tick closure so their
+                // allocations are reused across ticks. Each is cleared before its producer runs.
+                #( let mut #intra_tick_vec_buf_idents = ::std::vec::Vec::new(); )*
 
                 // Pre-set to true so the first tick always returns true
                 // (matching Dfir pre-scheduling behavior). Subsequent ticks
@@ -2602,9 +2605,6 @@ impl DfirGraph {
                 let mut __dfir_work_done = true;
                 #[allow(unused_qualifications, unused_mut, unused_variables, clippy::deref_addrof #await_holding_allow)]
                 let __dfir_inline_tick = #asyncness move |#df: &mut #root::scheduled::context::Context<#context_metrics_ty>| {
-                    // Reset arena between ticks (start-of-tick)
-                    #bump_ident.reset();
-
                     {
                         #tick_metrics_code
 
