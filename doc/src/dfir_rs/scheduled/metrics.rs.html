@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_rs/src/scheduled/metrics.rs`."><title>metrics.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="dfir_rs" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (3839a756d 2026-12-08)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_rs/scheduled/</div>metrics.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Runtime metrics for DFIR.
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_rs/src/scheduled/metrics.rs`."><title>metrics.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="dfir_rs" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (995a63205 2026-12-14)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_rs/scheduled/</div>metrics.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Runtime metrics for DFIR.
 <a href=#2 id=2 data-nosnippet>2</a>
 <a href=#3 id=3 data-nosnippet>3</a></span><span class="kw">use </span>std::pin::Pin;
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>std::sync::Arc;
@@ -340,79 +340,101 @@
 <a href=#340 id=340 data-nosnippet>340</a>    }
 <a href=#341 id=341 data-nosnippet>341</a>}
 <a href=#342 id=342 data-nosnippet>342</a>
-<a href=#343 id=343 data-nosnippet>343</a><span class="attr">#[cfg(test)]
-<a href=#344 id=344 data-nosnippet>344</a></span><span class="kw">mod </span>test {
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">use </span>dfir_lang::graph_ids::{GraphNodeId, GraphSubgraphId};
-<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">use </span>slotmap::SlotMap;
-<a href=#347 id=347 data-nosnippet>347</a>
-<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#349 id=349 data-nosnippet>349</a>
-<a href=#350 id=350 data-nosnippet>350</a>    <span class="attr">#[test]
-<a href=#351 id=351 data-nosnippet>351</a>    </span><span class="kw">fn </span>test_dfir_metrics_intervals() {
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="comment">// Create slotmaps to generate valid keys.
-<a href=#353 id=353 data-nosnippet>353</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>sg_map: SlotMap&lt;GraphSubgraphId, ()&gt; = SlotMap::with_key();
-<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">let </span><span class="kw-2">mut </span>node_map: SlotMap&lt;GraphNodeId, ()&gt; = SlotMap::with_key();
-<a href=#355 id=355 data-nosnippet>355</a>        <span class="kw">let </span>sg_id = sg_map.insert(());
-<a href=#356 id=356 data-nosnippet>356</a>        <span class="kw">let </span>handoff_id = node_map.insert(());
-<a href=#357 id=357 data-nosnippet>357</a>
-<a href=#358 id=358 data-nosnippet>358</a>        <span class="kw">let </span><span class="kw-2">mut </span>metrics = DfirMetrics::default();
-<a href=#359 id=359 data-nosnippet>359</a>        <span class="kw">let </span>sg_metrics = SubgraphMetrics::default();
-<a href=#360 id=360 data-nosnippet>360</a>        sg_metrics.total_run_count.set(<span class="number">5</span>);
-<a href=#361 id=361 data-nosnippet>361</a>        sg_metrics.total_poll_count.set(<span class="number">10</span>);
-<a href=#362 id=362 data-nosnippet>362</a>        sg_metrics.total_idle_count.set(<span class="number">2</span>);
-<a href=#363 id=363 data-nosnippet>363</a>        sg_metrics
-<a href=#364 id=364 data-nosnippet>364</a>            .total_poll_duration
-<a href=#365 id=365 data-nosnippet>365</a>            .set(Duration::from_millis(<span class="number">500</span>));
-<a href=#366 id=366 data-nosnippet>366</a>        sg_metrics
-<a href=#367 id=367 data-nosnippet>367</a>            .total_idle_duration
-<a href=#368 id=368 data-nosnippet>368</a>            .set(Duration::from_millis(<span class="number">200</span>));
-<a href=#369 id=369 data-nosnippet>369</a>        metrics.subgraphs.insert(sg_id, sg_metrics);
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">let </span>hoff_metrics = HandoffMetrics::default();
-<a href=#371 id=371 data-nosnippet>371</a>        hoff_metrics.curr_items_count.set(<span class="number">3</span>);
-<a href=#372 id=372 data-nosnippet>372</a>        hoff_metrics.total_items_count.set(<span class="number">100</span>);
-<a href=#373 id=373 data-nosnippet>373</a>        metrics.handoffs.insert(handoff_id, hoff_metrics);
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="kw">let </span>metrics = Arc::new(metrics);
-<a href=#375 id=375 data-nosnippet>375</a>
-<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span><span class="kw-2">mut </span>intervals = DfirMetricsIntervals {
-<a href=#377 id=377 data-nosnippet>377</a>            curr: Arc::clone(<span class="kw-2">&amp;</span>metrics),
-<a href=#378 id=378 data-nosnippet>378</a>            prev: <span class="prelude-val">None</span>,
-<a href=#379 id=379 data-nosnippet>379</a>        };
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="comment">// First iteration - captures initial state
-<a href=#382 id=382 data-nosnippet>382</a>        </span><span class="kw">let </span>first = intervals.take_interval();
-<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>first.subgraphs[sg_id];
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="macro">assert_eq!</span>(sg_metrics.total_run_count(), <span class="number">5</span>);
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>first.handoffs[handoff_id];
-<a href=#386 id=386 data-nosnippet>386</a>        <span class="macro">assert_eq!</span>(hoff_metrics.total_items_count(), <span class="number">100</span>);
-<a href=#387 id=387 data-nosnippet>387</a>        <span class="macro">assert_eq!</span>(hoff_metrics.curr_items_count(), <span class="number">3</span>);
-<a href=#388 id=388 data-nosnippet>388</a>
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="comment">// Simulate more work being done.
-<a href=#390 id=390 data-nosnippet>390</a>        </span><span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>metrics.subgraphs[sg_id];
-<a href=#391 id=391 data-nosnippet>391</a>        sg_metrics.total_run_count.set(<span class="number">12</span>);
-<a href=#392 id=392 data-nosnippet>392</a>        sg_metrics.total_poll_count.set(<span class="number">25</span>);
-<a href=#393 id=393 data-nosnippet>393</a>        sg_metrics.total_idle_count.set(<span class="number">7</span>);
-<a href=#394 id=394 data-nosnippet>394</a>        sg_metrics
-<a href=#395 id=395 data-nosnippet>395</a>            .total_poll_duration
-<a href=#396 id=396 data-nosnippet>396</a>            .set(Duration::from_millis(<span class="number">1200</span>));
-<a href=#397 id=397 data-nosnippet>397</a>        sg_metrics
-<a href=#398 id=398 data-nosnippet>398</a>            .total_idle_duration
-<a href=#399 id=399 data-nosnippet>399</a>            .set(Duration::from_millis(<span class="number">600</span>));
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>metrics.handoffs[handoff_id];
-<a href=#401 id=401 data-nosnippet>401</a>        hoff_metrics.total_items_count.set(<span class="number">250</span>);
-<a href=#402 id=402 data-nosnippet>402</a>        hoff_metrics.curr_items_count.set(<span class="number">10</span>);
-<a href=#403 id=403 data-nosnippet>403</a>
-<a href=#404 id=404 data-nosnippet>404</a>        <span class="comment">// Second iteration - should return the diff
-<a href=#405 id=405 data-nosnippet>405</a>        </span><span class="kw">let </span>second = intervals.take_interval();
-<a href=#406 id=406 data-nosnippet>406</a>        <span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>second.subgraphs[sg_id];
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="macro">assert_eq!</span>(sg_metrics.total_run_count(), <span class="number">7</span>); <span class="comment">// 12 - 5
-<a href=#408 id=408 data-nosnippet>408</a>        </span><span class="macro">assert_eq!</span>(sg_metrics.total_poll_count(), <span class="number">15</span>); <span class="comment">// 25 - 10
-<a href=#409 id=409 data-nosnippet>409</a>        </span><span class="macro">assert_eq!</span>(sg_metrics.total_idle_count(), <span class="number">5</span>); <span class="comment">// 7 - 2
-<a href=#410 id=410 data-nosnippet>410</a>        //
-<a href=#411 id=411 data-nosnippet>411</a>        </span><span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>second.handoffs[handoff_id];
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="comment">// total_items_count should be diffed
-<a href=#413 id=413 data-nosnippet>413</a>        </span><span class="macro">assert_eq!</span>(hoff_metrics.total_items_count(), <span class="number">150</span>); <span class="comment">// 250 - 100
-<a href=#414 id=414 data-nosnippet>414</a>        // curr_items_count should NOT be diffed (it's a current value, not cumulative)
-<a href=#415 id=415 data-nosnippet>415</a>        </span><span class="macro">assert_eq!</span>(hoff_metrics.curr_items_count(), <span class="number">10</span>);
-<a href=#416 id=416 data-nosnippet>416</a>    }
-<a href=#417 id=417 data-nosnippet>417</a>}
+<a href=#343 id=343 data-nosnippet>343</a><span class="doccomment">/// Runs `body` once, recording it as a single poll of the subgraph: the synchronous counterpart
+<a href=#344 id=344 data-nosnippet>344</a>/// of [`InstrumentSubgraph`], for tick closures which never suspend. Records one poll with its
+<a href=#345 id=345 data-nosnippet>345</a>/// duration; since a synchronous subgraph is never idle between polls, no idle time is recorded.
+<a href=#346 id=346 data-nosnippet>346</a></span><span class="attr">#[doc(hidden)]
+<a href=#347 id=347 data-nosnippet>347</a></span><span class="kw">pub fn </span>instrument_subgraph_sync&lt;T&gt;(metrics: <span class="kw-2">&amp;</span>SubgraphMetrics, body: <span class="kw">impl </span>FnOnce() -&gt; T) -&gt; T {
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">let </span>poll_start = Instant::now();
+<a href=#349 id=349 data-nosnippet>349</a>    <span class="kw">let </span>out = body();
+<a href=#350 id=350 data-nosnippet>350</a>    metrics.total_poll_duration.add(poll_start.elapsed());
+<a href=#351 id=351 data-nosnippet>351</a>    metrics.total_poll_count.add(<span class="number">1</span>);
+<a href=#352 id=352 data-nosnippet>352</a>    out
+<a href=#353 id=353 data-nosnippet>353</a>}
+<a href=#354 id=354 data-nosnippet>354</a>
+<a href=#355 id=355 data-nosnippet>355</a><span class="attr">#[cfg(test)]
+<a href=#356 id=356 data-nosnippet>356</a></span><span class="kw">mod </span>test {
+<a href=#357 id=357 data-nosnippet>357</a>    <span class="kw">use </span>dfir_lang::graph_ids::{GraphNodeId, GraphSubgraphId};
+<a href=#358 id=358 data-nosnippet>358</a>    <span class="kw">use </span>slotmap::SlotMap;
+<a href=#359 id=359 data-nosnippet>359</a>
+<a href=#360 id=360 data-nosnippet>360</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a>    <span class="attr">#[test]
+<a href=#363 id=363 data-nosnippet>363</a>    </span><span class="kw">fn </span>test_instrument_subgraph_sync() {
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="kw">let </span>sg_metrics = SubgraphMetrics::default();
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span>out = instrument_subgraph_sync(<span class="kw-2">&amp;</span>sg_metrics, || <span class="number">42</span>);
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="macro">assert_eq!</span>(<span class="number">42</span>, out);
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="macro">assert_eq!</span>(<span class="number">1</span>, sg_metrics.total_poll_count.get());
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="comment">// Synchronous subgraphs are never idle between polls.
+<a href=#369 id=369 data-nosnippet>369</a>        </span><span class="macro">assert_eq!</span>(<span class="number">0</span>, sg_metrics.total_idle_count.get());
+<a href=#370 id=370 data-nosnippet>370</a>    }
+<a href=#371 id=371 data-nosnippet>371</a>
+<a href=#372 id=372 data-nosnippet>372</a>    <span class="attr">#[test]
+<a href=#373 id=373 data-nosnippet>373</a>    </span><span class="kw">fn </span>test_dfir_metrics_intervals() {
+<a href=#374 id=374 data-nosnippet>374</a>        <span class="comment">// Create slotmaps to generate valid keys.
+<a href=#375 id=375 data-nosnippet>375</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>sg_map: SlotMap&lt;GraphSubgraphId, ()&gt; = SlotMap::with_key();
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="kw">let </span><span class="kw-2">mut </span>node_map: SlotMap&lt;GraphNodeId, ()&gt; = SlotMap::with_key();
+<a href=#377 id=377 data-nosnippet>377</a>        <span class="kw">let </span>sg_id = sg_map.insert(());
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>handoff_id = node_map.insert(());
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span><span class="kw-2">mut </span>metrics = DfirMetrics::default();
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>sg_metrics = SubgraphMetrics::default();
+<a href=#382 id=382 data-nosnippet>382</a>        sg_metrics.total_run_count.set(<span class="number">5</span>);
+<a href=#383 id=383 data-nosnippet>383</a>        sg_metrics.total_poll_count.set(<span class="number">10</span>);
+<a href=#384 id=384 data-nosnippet>384</a>        sg_metrics.total_idle_count.set(<span class="number">2</span>);
+<a href=#385 id=385 data-nosnippet>385</a>        sg_metrics
+<a href=#386 id=386 data-nosnippet>386</a>            .total_poll_duration
+<a href=#387 id=387 data-nosnippet>387</a>            .set(Duration::from_millis(<span class="number">500</span>));
+<a href=#388 id=388 data-nosnippet>388</a>        sg_metrics
+<a href=#389 id=389 data-nosnippet>389</a>            .total_idle_duration
+<a href=#390 id=390 data-nosnippet>390</a>            .set(Duration::from_millis(<span class="number">200</span>));
+<a href=#391 id=391 data-nosnippet>391</a>        metrics.subgraphs.insert(sg_id, sg_metrics);
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">let </span>hoff_metrics = HandoffMetrics::default();
+<a href=#393 id=393 data-nosnippet>393</a>        hoff_metrics.curr_items_count.set(<span class="number">3</span>);
+<a href=#394 id=394 data-nosnippet>394</a>        hoff_metrics.total_items_count.set(<span class="number">100</span>);
+<a href=#395 id=395 data-nosnippet>395</a>        metrics.handoffs.insert(handoff_id, hoff_metrics);
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw">let </span>metrics = Arc::new(metrics);
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw">let </span><span class="kw-2">mut </span>intervals = DfirMetricsIntervals {
+<a href=#399 id=399 data-nosnippet>399</a>            curr: Arc::clone(<span class="kw-2">&amp;</span>metrics),
+<a href=#400 id=400 data-nosnippet>400</a>            prev: <span class="prelude-val">None</span>,
+<a href=#401 id=401 data-nosnippet>401</a>        };
+<a href=#402 id=402 data-nosnippet>402</a>
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="comment">// First iteration - captures initial state
+<a href=#404 id=404 data-nosnippet>404</a>        </span><span class="kw">let </span>first = intervals.take_interval();
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>first.subgraphs[sg_id];
+<a href=#406 id=406 data-nosnippet>406</a>        <span class="macro">assert_eq!</span>(sg_metrics.total_run_count(), <span class="number">5</span>);
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>first.handoffs[handoff_id];
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="macro">assert_eq!</span>(hoff_metrics.total_items_count(), <span class="number">100</span>);
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="macro">assert_eq!</span>(hoff_metrics.curr_items_count(), <span class="number">3</span>);
+<a href=#410 id=410 data-nosnippet>410</a>
+<a href=#411 id=411 data-nosnippet>411</a>        <span class="comment">// Simulate more work being done.
+<a href=#412 id=412 data-nosnippet>412</a>        </span><span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>metrics.subgraphs[sg_id];
+<a href=#413 id=413 data-nosnippet>413</a>        sg_metrics.total_run_count.set(<span class="number">12</span>);
+<a href=#414 id=414 data-nosnippet>414</a>        sg_metrics.total_poll_count.set(<span class="number">25</span>);
+<a href=#415 id=415 data-nosnippet>415</a>        sg_metrics.total_idle_count.set(<span class="number">7</span>);
+<a href=#416 id=416 data-nosnippet>416</a>        sg_metrics
+<a href=#417 id=417 data-nosnippet>417</a>            .total_poll_duration
+<a href=#418 id=418 data-nosnippet>418</a>            .set(Duration::from_millis(<span class="number">1200</span>));
+<a href=#419 id=419 data-nosnippet>419</a>        sg_metrics
+<a href=#420 id=420 data-nosnippet>420</a>            .total_idle_duration
+<a href=#421 id=421 data-nosnippet>421</a>            .set(Duration::from_millis(<span class="number">600</span>));
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>metrics.handoffs[handoff_id];
+<a href=#423 id=423 data-nosnippet>423</a>        hoff_metrics.total_items_count.set(<span class="number">250</span>);
+<a href=#424 id=424 data-nosnippet>424</a>        hoff_metrics.curr_items_count.set(<span class="number">10</span>);
+<a href=#425 id=425 data-nosnippet>425</a>
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="comment">// Second iteration - should return the diff
+<a href=#427 id=427 data-nosnippet>427</a>        </span><span class="kw">let </span>second = intervals.take_interval();
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">let </span>sg_metrics = <span class="kw-2">&amp;</span>second.subgraphs[sg_id];
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">assert_eq!</span>(sg_metrics.total_run_count(), <span class="number">7</span>); <span class="comment">// 12 - 5
+<a href=#430 id=430 data-nosnippet>430</a>        </span><span class="macro">assert_eq!</span>(sg_metrics.total_poll_count(), <span class="number">15</span>); <span class="comment">// 25 - 10
+<a href=#431 id=431 data-nosnippet>431</a>        </span><span class="macro">assert_eq!</span>(sg_metrics.total_idle_count(), <span class="number">5</span>); <span class="comment">// 7 - 2
+<a href=#432 id=432 data-nosnippet>432</a>        //
+<a href=#433 id=433 data-nosnippet>433</a>        </span><span class="kw">let </span>hoff_metrics = <span class="kw-2">&amp;</span>second.handoffs[handoff_id];
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="comment">// total_items_count should be diffed
+<a href=#435 id=435 data-nosnippet>435</a>        </span><span class="macro">assert_eq!</span>(hoff_metrics.total_items_count(), <span class="number">150</span>); <span class="comment">// 250 - 100
+<a href=#436 id=436 data-nosnippet>436</a>        // curr_items_count should NOT be diffed (it's a current value, not cumulative)
+<a href=#437 id=437 data-nosnippet>437</a>        </span><span class="macro">assert_eq!</span>(hoff_metrics.curr_items_count(), <span class="number">10</span>);
+<a href=#438 id=438 data-nosnippet>438</a>    }
+<a href=#439 id=439 data-nosnippet>439</a>}
 </code></pre></div></section></main></body></html>

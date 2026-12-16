@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_lang/src/graph/ops/join.rs`."><title>join.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="dfir_lang" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (3839a756d 2026-12-08)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_lang/graph/ops/</div>join.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use </span>quote::{ToTokens, quote_spanned};
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `dfir_lang/src/graph/ops/join.rs`."><title>join.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="dfir_lang" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (995a63205 2026-12-14)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">dfir_lang/graph/ops/</div>join.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use </span>quote::{ToTokens, quote_spanned};
 <a href=#2 id=2 data-nosnippet>2</a><span class="kw">use </span>syn::parse_quote;
 <a href=#3 id=3 data-nosnippet>3</a>
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use super</span>::{
@@ -164,58 +164,86 @@
 <a href=#164 id=164 data-nosnippet>164</a>
 <a href=#165 id=165 data-nosnippet>165</a>        <span class="kw">let </span>lhs = <span class="kw-2">&amp;</span>inputs[<span class="number">0</span>];
 <a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>rhs = <span class="kw-2">&amp;</span>inputs[<span class="number">1</span>];
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="kw">let </span>write_iterator = <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#168 id=168 data-nosnippet>168</a>            <span class="kw">let </span>#ident = {
-<a href=#169 id=169 data-nosnippet>169</a>                <span class="comment">// Limit error propagation by bounding locally, erasing output iterator type.
-<a href=#170 id=170 data-nosnippet>170</a>                </span><span class="attr">#[inline(always)]
-<a href=#171 id=171 data-nosnippet>171</a>                </span><span class="kw">async fn </span>check_inputs&lt;<span class="lifetime">'a</span>, K, I1, V1, I2, V2&gt;(
-<a href=#172 id=172 data-nosnippet>172</a>                    lhs: I1,
-<a href=#173 id=173 data-nosnippet>173</a>                    rhs: I2,
-<a href=#174 id=174 data-nosnippet>174</a>                    lhs_state: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>#join_type&lt;K, V1, V2&gt;,
-<a href=#175 id=175 data-nosnippet>175</a>                    rhs_state: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>#join_type&lt;K, V2, V1&gt;,
-<a href=#176 id=176 data-nosnippet>176</a>                    is_new_tick: bool,
-<a href=#177 id=177 data-nosnippet>177</a>                ) -&gt; <span class="kw">impl </span><span class="lifetime">'a </span>+ #root::dfir_pipes::pull::Pull&lt;
-<a href=#178 id=178 data-nosnippet>178</a>                    Item = (K, (V1, V2)),
-<a href=#179 id=179 data-nosnippet>179</a>                    Meta = (),
-<a href=#180 id=180 data-nosnippet>180</a>                    CanPend = &lt;I1::CanPend <span class="kw">as </span>#root::dfir_pipes::Toggle&gt;::Or&lt;I2::CanPend&gt;,
-<a href=#181 id=181 data-nosnippet>181</a>                    CanEnd = #root::dfir_pipes::Yes,
-<a href=#182 id=182 data-nosnippet>182</a>                &gt;
-<a href=#183 id=183 data-nosnippet>183</a>                <span class="kw">where
-<a href=#184 id=184 data-nosnippet>184</a>                    </span>K: ::std::cmp::Eq + std::hash::Hash + ::std::clone::Clone,
-<a href=#185 id=185 data-nosnippet>185</a>                    V1: ::std::clone::Clone #additional_trait_bounds,
-<a href=#186 id=186 data-nosnippet>186</a>                    V2: ::std::clone::Clone #additional_trait_bounds,
-<a href=#187 id=187 data-nosnippet>187</a>                    I1: <span class="lifetime">'a </span>+ #root::dfir_pipes::pull::Pull&lt;Item = (K, V1), Meta = ()&gt;,
-<a href=#188 id=188 data-nosnippet>188</a>                    I2: <span class="lifetime">'a </span>+ #root::dfir_pipes::pull::Pull&lt;Item = (K, V2), Meta = ()&gt;,
-<a href=#189 id=189 data-nosnippet>189</a>                {
-<a href=#190 id=190 data-nosnippet>190</a>                    #root::dfir_pipes::pull::symmetric_hash_join(
-<a href=#191 id=191 data-nosnippet>191</a>                        #root::dfir_pipes::pull::Pull::fuse(lhs),
-<a href=#192 id=192 data-nosnippet>192</a>                        #root::dfir_pipes::pull::Pull::fuse(rhs),
-<a href=#193 id=193 data-nosnippet>193</a>                        lhs_state,
-<a href=#194 id=194 data-nosnippet>194</a>                        rhs_state,
-<a href=#195 id=195 data-nosnippet>195</a>                        is_new_tick,
-<a href=#196 id=196 data-nosnippet>196</a>                    ).<span class="kw">await
-<a href=#197 id=197 data-nosnippet>197</a>                </span>}
-<a href=#198 id=198 data-nosnippet>198</a>
-<a href=#199 id=199 data-nosnippet>199</a>                <span class="kw">let </span>fut = check_inputs(#lhs, #rhs, <span class="kw-2">&amp;mut </span>#lhs_joindata_ident, <span class="kw-2">&amp;mut </span>#rhs_joindata_ident, <span class="bool-val">true</span>);
-<a href=#200 id=200 data-nosnippet>200</a>                #work_fn_async(fut).<span class="kw">await
-<a href=#201 id=201 data-nosnippet>201</a>            </span>};
-<a href=#202 id=202 data-nosnippet>202</a>        };
-<a href=#203 id=203 data-nosnippet>203</a>
-<a href=#204 id=204 data-nosnippet>204</a>        <span class="prelude-val">Ok</span>(OperatorWriteOutput {
-<a href=#205 id=205 data-nosnippet>205</a>            write_prologue: <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#206 id=206 data-nosnippet>206</a>                #lhs_prologue
-<a href=#207 id=207 data-nosnippet>207</a>                #rhs_prologue
-<a href=#208 id=208 data-nosnippet>208</a>            },
-<a href=#209 id=209 data-nosnippet>209</a>            write_iterator,
-<a href=#210 id=210 data-nosnippet>210</a>            write_iterator_after: Default::default(),
-<a href=#211 id=211 data-nosnippet>211</a>            write_tick_end: <span class="macro">quote_spanned!</span> {op_span=&gt;
-<a href=#212 id=212 data-nosnippet>212</a>                #lhs_tick_end
-<a href=#213 id=213 data-nosnippet>213</a>                #rhs_tick_end
-<a href=#214 id=214 data-nosnippet>214</a>            },
-<a href=#215 id=215 data-nosnippet>215</a>            <span class="comment">// Emits from the drained states (`is_new_tick` is `true`), but the pull's type also
-<a href=#216 id=216 data-nosnippet>216</a>            // covers the streaming mode, so its `CanPend` follows the inputs'.
-<a href=#217 id=217 data-nosnippet>217</a>            </span>may_pend: wc.any_port_may_pend(),
-<a href=#218 id=218 data-nosnippet>218</a>        })
-<a href=#219 id=219 data-nosnippet>219</a>    },
-<a href=#220 id=220 data-nosnippet>220</a>};
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="comment">// `check_inputs` is a type guard which limits error propagation by bounding the inputs
+<a href=#168 id=168 data-nosnippet>168</a>        // locally and erasing the output pull type. The join drains both inputs at the start of a
+<a href=#169 id=169 data-nosnippet>169</a>        // tick: if either may pend that step is a future to `.await`, otherwise it runs
+<a href=#170 id=170 data-nosnippet>170</a>        // synchronously via `symmetric_hash_join_sync`, whose bounds verify it cannot pend.
+<a href=#171 id=171 data-nosnippet>171</a>        </span><span class="kw">let </span>(asyncness, sync_bounds, join_fn, dot_await, run) = <span class="kw">if </span>wc.any_port_may_pend() {
+<a href=#172 id=172 data-nosnippet>172</a>            (
+<a href=#173 id=173 data-nosnippet>173</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; <span class="kw">async </span>},
+<a href=#174 id=174 data-nosnippet>174</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; },
+<a href=#175 id=175 data-nosnippet>175</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; symmetric_hash_join },
+<a href=#176 id=176 data-nosnippet>176</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; .<span class="kw">await </span>},
+<a href=#177 id=177 data-nosnippet>177</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; #work_fn_async(joined()).<span class="kw">await </span>},
+<a href=#178 id=178 data-nosnippet>178</a>            )
+<a href=#179 id=179 data-nosnippet>179</a>        } <span class="kw">else </span>{
+<a href=#180 id=180 data-nosnippet>180</a>            (
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; },
+<a href=#182 id=182 data-nosnippet>182</a>                <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#183 id=183 data-nosnippet>183</a>                    I1: <span class="kw">for</span>&lt;<span class="lifetime">'ctx</span>&gt; #root::dfir_pipes::pull::Pull&lt;Ctx&lt;<span class="lifetime">'ctx</span>&gt; = (), CanPend = #root::dfir_pipes::No&gt;,
+<a href=#184 id=184 data-nosnippet>184</a>                    I2: <span class="kw">for</span>&lt;<span class="lifetime">'ctx</span>&gt; #root::dfir_pipes::pull::Pull&lt;Ctx&lt;<span class="lifetime">'ctx</span>&gt; = (), CanPend = #root::dfir_pipes::No&gt;,
+<a href=#185 id=185 data-nosnippet>185</a>                },
+<a href=#186 id=186 data-nosnippet>186</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; symmetric_hash_join_sync },
+<a href=#187 id=187 data-nosnippet>187</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; },
+<a href=#188 id=188 data-nosnippet>188</a>                <span class="macro">quote_spanned!</span> {op_span=&gt; #work_fn(joined) },
+<a href=#189 id=189 data-nosnippet>189</a>            )
+<a href=#190 id=190 data-nosnippet>190</a>        };
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="kw">let </span>write_iterator = <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">let </span>#ident = {
+<a href=#193 id=193 data-nosnippet>193</a>                <span class="comment">// The return type spells out the `Merged`/`Or` projections of the inputs'
+<a href=#194 id=194 data-nosnippet>194</a>                // associated types, which exceeds clippy's default type complexity threshold.
+<a href=#195 id=195 data-nosnippet>195</a>                </span><span class="attr">#[allow(clippy::type_complexity, reason = <span class="string">"codegen"</span>)]
+<a href=#196 id=196 data-nosnippet>196</a>                #[inline(always)]
+<a href=#197 id=197 data-nosnippet>197</a>                </span>#asyncness <span class="kw">fn </span>check_inputs&lt;<span class="lifetime">'a</span>, K, I1, V1, I2, V2&gt;(
+<a href=#198 id=198 data-nosnippet>198</a>                    lhs: I1,
+<a href=#199 id=199 data-nosnippet>199</a>                    rhs: I2,
+<a href=#200 id=200 data-nosnippet>200</a>                    lhs_state: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>#join_type&lt;K, V1, V2&gt;,
+<a href=#201 id=201 data-nosnippet>201</a>                    rhs_state: <span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="kw-2">mut </span>#join_type&lt;K, V2, V1&gt;,
+<a href=#202 id=202 data-nosnippet>202</a>                    is_new_tick: bool,
+<a href=#203 id=203 data-nosnippet>203</a>                ) -&gt; <span class="kw">impl </span><span class="lifetime">'a </span>+ <span class="kw">for</span>&lt;<span class="lifetime">'ctx</span>&gt; #root::dfir_pipes::pull::Pull&lt;
+<a href=#204 id=204 data-nosnippet>204</a>                    Ctx&lt;<span class="lifetime">'ctx</span>&gt; = &lt;I1::Ctx&lt;<span class="lifetime">'ctx</span>&gt; <span class="kw">as </span>#root::dfir_pipes::Context&lt;<span class="lifetime">'ctx</span>&gt;&gt;::Merged&lt;I2::Ctx&lt;<span class="lifetime">'ctx</span>&gt;&gt;,
+<a href=#205 id=205 data-nosnippet>205</a>                    Item = (K, (V1, V2)),
+<a href=#206 id=206 data-nosnippet>206</a>                    Meta = (),
+<a href=#207 id=207 data-nosnippet>207</a>                    CanPend = &lt;I1::CanPend <span class="kw">as </span>#root::dfir_pipes::Toggle&gt;::Or&lt;I2::CanPend&gt;,
+<a href=#208 id=208 data-nosnippet>208</a>                    CanEnd = #root::dfir_pipes::Yes,
+<a href=#209 id=209 data-nosnippet>209</a>                &gt;
+<a href=#210 id=210 data-nosnippet>210</a>                <span class="kw">where
+<a href=#211 id=211 data-nosnippet>211</a>                    </span>K: ::std::cmp::Eq + std::hash::Hash + ::std::clone::Clone,
+<a href=#212 id=212 data-nosnippet>212</a>                    V1: ::std::clone::Clone #additional_trait_bounds,
+<a href=#213 id=213 data-nosnippet>213</a>                    V2: ::std::clone::Clone #additional_trait_bounds,
+<a href=#214 id=214 data-nosnippet>214</a>                    I1: <span class="lifetime">'a </span>+ #root::dfir_pipes::pull::Pull&lt;Item = (K, V1), Meta = ()&gt;,
+<a href=#215 id=215 data-nosnippet>215</a>                    I2: <span class="lifetime">'a </span>+ #root::dfir_pipes::pull::Pull&lt;Item = (K, V2), Meta = ()&gt;,
+<a href=#216 id=216 data-nosnippet>216</a>                    #sync_bounds
+<a href=#217 id=217 data-nosnippet>217</a>                {
+<a href=#218 id=218 data-nosnippet>218</a>                    #root::dfir_pipes::pull::#join_fn(
+<a href=#219 id=219 data-nosnippet>219</a>                        #root::dfir_pipes::pull::Pull::fuse(lhs),
+<a href=#220 id=220 data-nosnippet>220</a>                        #root::dfir_pipes::pull::Pull::fuse(rhs),
+<a href=#221 id=221 data-nosnippet>221</a>                        lhs_state,
+<a href=#222 id=222 data-nosnippet>222</a>                        rhs_state,
+<a href=#223 id=223 data-nosnippet>223</a>                        is_new_tick,
+<a href=#224 id=224 data-nosnippet>224</a>                    )#dot_await
+<a href=#225 id=225 data-nosnippet>225</a>                }
+<a href=#226 id=226 data-nosnippet>226</a>
+<a href=#227 id=227 data-nosnippet>227</a>                <span class="kw">let </span>joined = || check_inputs(#lhs, #rhs, <span class="kw-2">&amp;mut </span>#lhs_joindata_ident, <span class="kw-2">&amp;mut </span>#rhs_joindata_ident, <span class="bool-val">true</span>);
+<a href=#228 id=228 data-nosnippet>228</a>                #run
+<a href=#229 id=229 data-nosnippet>229</a>            };
+<a href=#230 id=230 data-nosnippet>230</a>        };
+<a href=#231 id=231 data-nosnippet>231</a>
+<a href=#232 id=232 data-nosnippet>232</a>        <span class="prelude-val">Ok</span>(OperatorWriteOutput {
+<a href=#233 id=233 data-nosnippet>233</a>            write_prologue: <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#234 id=234 data-nosnippet>234</a>                #lhs_prologue
+<a href=#235 id=235 data-nosnippet>235</a>                #rhs_prologue
+<a href=#236 id=236 data-nosnippet>236</a>            },
+<a href=#237 id=237 data-nosnippet>237</a>            write_iterator,
+<a href=#238 id=238 data-nosnippet>238</a>            write_iterator_after: Default::default(),
+<a href=#239 id=239 data-nosnippet>239</a>            write_tick_end: <span class="macro">quote_spanned!</span> {op_span=&gt;
+<a href=#240 id=240 data-nosnippet>240</a>                #lhs_tick_end
+<a href=#241 id=241 data-nosnippet>241</a>                #rhs_tick_end
+<a href=#242 id=242 data-nosnippet>242</a>            },
+<a href=#243 id=243 data-nosnippet>243</a>            <span class="comment">// Emits from the drained states (`is_new_tick` is `true`), but the pull's type also
+<a href=#244 id=244 data-nosnippet>244</a>            // covers the streaming mode, so its `CanPend` follows the inputs'.
+<a href=#245 id=245 data-nosnippet>245</a>            </span>may_pend: wc.any_port_may_pend(),
+<a href=#246 id=246 data-nosnippet>246</a>        })
+<a href=#247 id=247 data-nosnippet>247</a>    },
+<a href=#248 id=248 data-nosnippet>248</a>};
 </code></pre></div></section></main></body></html>
