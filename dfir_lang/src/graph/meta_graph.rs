@@ -2349,20 +2349,6 @@ impl DfirGraph {
                         }
                     })
                     .collect::<Vec<_>>();
-                // Drop the handoffs we just drained (recv).
-                let recv_hoff_drop_code = recv_buf_idents
-                    .iter()
-                    .zip(recv_hoffs.iter())
-                    .filter(|&(_, &hoff_id)| {
-                        !back_edge_hoffs_and_lazyness.contains_key(hoff_id)
-                            && !retain_hoffs.contains_key(&hoff_id)
-                    })
-                    .map(|(buf_ident, _)| {
-                        let span = buf_ident.span();
-                        quote_spanned! {span=>
-                            let _ = #buf_ident;
-                        }
-                    });
 
                 // The subgraph body: set up ports, run the operators' pull/push pipeline.
                 let sg_body = quote! {
@@ -2421,9 +2407,6 @@ impl DfirGraph {
                     {
                         #run_sg
                     }
-
-                    // Drop the handoffs we just drained (recv).
-                    #( #recv_hoff_drop_code )*
                 };
                 if let Some((_, body)) = loop_stack.last_mut() {
                     body.extend(sg_block);
