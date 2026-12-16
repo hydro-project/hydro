@@ -789,76 +789,40 @@ mod tests {
     // `Ack` once the host is half a window past the acceptance.
     #[test]
     fn test_stream_client() {
-        use std::cell::RefCell;
-        use std::rc::Rc;
-
         use hydro_test::embedded::stream_client::{
             ClientConfig, Control, Data, Decision, HostTick,
         };
+
+        use crate::stream_client_embedded::stream_client;
 
         const SERVER: u32 = 7;
         let config = ClientConfig {
             window: 256,
             keepalive: 100,
         };
+        let weak = || EMBEDDED.may_reorder().may_duplicate().may_delay_forever();
 
-        let ticks = Rc::new(RefCell::new(std::collections::VecDeque::<HostTick>::new()));
-        let control = Rc::new(RefCell::new(
-            std::collections::VecDeque::<(u32, Control)>::new(),
-        ));
-        let data = Rc::new(RefCell::new(
-            std::collections::VecDeque::<(u32, Data)>::new(),
-        ));
-        let accepted = Rc::new(RefCell::new(Vec::<Data>::new()));
-        let decisions = Rc::new(RefCell::new(Vec::<(u32, Decision)>::new()));
-
-        /// Pulls from a shared queue; `Pending` only ends this tick's pull.
-        fn queue<T>(
-            queue: Rc<RefCell<std::collections::VecDeque<T>>>,
-        ) -> impl dfir_rs::futures::Stream<Item = T> + 'static
-        where
-            T: 'static,
-        {
-            stream::poll_fn(move |_| match queue.borrow_mut().pop_front() {
-                Some(item) => std::task::Poll::Ready(Some(item)),
-                None => std::task::Poll::Pending,
-            })
-        }
-
-        let (accepted_sink, decision_sink) = (Rc::clone(&accepted), Rc::clone(&decisions));
-        let mut graph = crate::stream_client_embedded::stream_client(
-            crate::stream_client_embedded::stream_client::EmbeddedInputs {
-                ticks: in_memory(queue(Rc::clone(&ticks))),
-                config,
-            },
-            crate::stream_client_embedded::stream_client::EmbeddedOutputs {
-                accepted: EmbeddedOutputChannel::new(
-                    move |item| accepted_sink.borrow_mut().push(item),
+        let mut graph = stream_client(
+            stream_client::EmbeddedSingletons { config },
+            stream_client::EmbeddedIo {
+                in_ticks: in_memory(Vec::new()),
+                out_accepted: EmbeddedOutputChannel::new(
+                    Vec::new(),
                     Acknowledgements::new().no_order(),
                 ),
-            },
-            crate::stream_client_embedded::stream_client::EmbeddedNetworkIn {
-                control: EmbeddedNetworkInputChannel::new(
-                    queue(Rc::clone(&control)),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_in_control: EmbeddedNetworkInputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Promises::new(),
                 ),
-                data: EmbeddedNetworkInputChannel::new(
-                    queue(Rc::clone(&data)),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_in_data: EmbeddedNetworkInputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Promises::new(),
                 ),
-            },
-            crate::stream_client_embedded::stream_client::EmbeddedNetworkOut {
-                decisions: EmbeddedNetworkOutputChannel::new(
-                    move |item| decision_sink.borrow_mut().push(item),
-                    ChannelConfiguration::new(
-                        EMBEDDED.may_reorder().may_duplicate().may_delay_forever(),
-                    ),
+                net_out_decisions: EmbeddedNetworkOutputChannel::new(
+                    Vec::new(),
+                    ChannelConfiguration::new(weak()),
                     Acknowledgements::new(),
                 ),
             },
@@ -878,10 +842,10 @@ mod tests {
         };
 
         // A tick that asks for a stream opens one.
-        ticks.borrow_mut().push_back(tick(0, 1_000, Some(SERVER)));
+        graph.io_mut().in_ticks.push(tick(0, 1_000, Some(SERVER)));
         graph.run_available_sync();
         assert_eq!(
-            decisions.borrow_mut().drain(..).collect::<Vec<_>>(),
+            std::mem::take(&mut *graph.io_mut().net_out_decisions),
             vec![(
                 SERVER,
                 Decision::Open {
@@ -892,12 +856,12 @@ mod tests {
         );
 
         // Data before the acceptance is not on an open stream, so it is dropped.
-        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.io_mut().net_in_data.push((SERVER, record(1_000)));
         graph.run_available_sync();
-        assert!(accepted.borrow().is_empty());
+        assert!(graph.io().out_accepted.is_empty());
 
         // The acceptance opens the stream; data is now accepted, and a duplicate is accepted again.
-        control.borrow_mut().push_back((
+        graph.io_mut().net_in_control.push((
             SERVER,
             Control {
                 stream: 1,
@@ -906,25 +870,26 @@ mod tests {
             },
         ));
         graph.run_available_sync();
-        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.io_mut().net_in_data.push((SERVER, record(1_000)));
         graph.run_available_sync();
-        data.borrow_mut().push_back((SERVER, record(1_000)));
+        graph.io_mut().net_in_data.push((SERVER, record(1_000)));
         graph.run_available_sync();
         assert_eq!(
-            accepted.borrow_mut().drain(..).collect::<Vec<_>>(),
+            std::mem::take(&mut *graph.io_mut().out_accepted),
             vec![record(1_000), record(1_000)]
         );
 
         // No progress, no timer: nothing to send. Half a window of progress: an `Ack`.
-        ticks.borrow_mut().push_back(tick(1, 1_000, None));
+        graph.io_mut().in_ticks.push(tick(1, 1_000, None));
         graph.run_available_sync();
-        assert!(decisions.borrow().is_empty());
-        ticks
-            .borrow_mut()
-            .push_back(tick(2, 1_000 + config.window / 2, None));
+        assert!(graph.io().net_out_decisions.is_empty());
+        graph
+            .io_mut()
+            .in_ticks
+            .push(tick(2, 1_000 + config.window / 2, None));
         graph.run_available_sync();
         assert_eq!(
-            decisions.borrow_mut().drain(..).collect::<Vec<_>>(),
+            std::mem::take(&mut *graph.io_mut().net_out_decisions),
             vec![(
                 SERVER,
                 Decision::Ack {
