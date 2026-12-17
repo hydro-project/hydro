@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = 
 {
-  "lastUpdate": 1797469751129,
+  "lastUpdate": 1797503926986,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -331419,6 +331419,232 @@ window.BENCHMARK_DATA =
           {
             "name": "embedded/stream_client/tick_ack/embedded",
             "value": 56,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel",
+            "email": "mingwei.samuel@gmail.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "b28e0cdc66454ca1078fcd2d0222cc9d20840c66",
+          "message": "perf(dfir_lang)!: reuse intra-tick `Vec` handoff buffers across ticks, drop `bumpalo` (#3425)\n\n[ci-bench]\n\nDuplicate of #3424 which was merged in the wrong order\n\nIntra-tick `Vec` handoffs were allocated from a per-tick `bumpalo::Bump`\narena. Each tick started with an empty `bumpalo::collections::Vec`, so\nevery handoff grew from capacity 0 again, reallocating inside the arena\non every tick.\n\n## Codegen changes (`dfir_lang/src/graph/meta_graph.rs`)\n\n- Every `Vec`-kind handoff that is neither a back-edge (`defer_tick*`)\nnor a retaining-window (`snapshot*()`) handoff is now declared once,\noutside the tick closure, as `let mut hoff_N_buf =\n::std::vec::Vec::new();`. The `move` tick closure captures it, the same\nway it already captures the `defer_tick` buffers.\n- The per-tick `let mut hoff_N_buf =\nbumpalo::collections::Vec::new_in(&__dfir_bump);` is replaced with\n`hoff_N_buf.clear();` at the same spot: before the producing subgraph\nruns, or before the loop for loop-exit handoffs. The buffer keeps its\ncapacity, so once it has warmed up a steady-state tick does not allocate\nfor handoffs.\n- The clear keeps the old semantics. Items a consumer never drained\n(e.g. a lazy loop input whose loop did not fire) are still discarded\nbefore the next tick's producer runs. They are now dropped at that next\nclear instead of at the end of the tick.\n- Removed `__dfir_bump` and its per-tick `reset()`, plus the now-wrong\nTODO about using `.into_iter()` on recv buffers (it would throw away the\nreused allocation).\n\n## Dependency changes\n\n- Removed the `bumpalo` dependency from `dfir_rs` and its\n`#[doc(hidden)]` re-export.\n\nBREAKING CHANGE: `dfir_rs::bumpalo` is no longer re-exported.\n\n## Snapshots\n\n- Updated the `hydro_test` `capitalize_embedded_codegen*` snapshots\n(stable, and nightly by hand) to remove the bump arena lines.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-16T23:48:00Z",
+          "url": "https://github.com/hydro-project/hydro/commit/b28e0cdc66454ca1078fcd2d0222cc9d20840c66"
+        },
+        "date": 1797503926921,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 637326,
+            "range": "± 7141",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 6930091,
+            "range": "± 115763",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 6834117,
+            "range": "± 115681",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 7161,
+            "range": "± 146",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 5755984,
+            "range": "± 154290",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 622018,
+            "range": "± 8120",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 653215,
+            "range": "± 27125",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 68485708,
+            "range": "± 2963134",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 6220208,
+            "range": "± 76905",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 20958936,
+            "range": "± 381285",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 6946333,
+            "range": "± 92599",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 6554322,
+            "range": "± 168107",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 42847529,
+            "range": "± 2092405",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 6363,
+            "range": "± 88",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 20014,
+            "range": "± 322",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 6532,
+            "range": "± 153",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 6578,
+            "range": "± 73",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 521468,
+            "range": "± 7708",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 49812,
+            "range": "± 669",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 37088,
+            "range": "± 487",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 15923,
+            "range": "± 179",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 9546,
+            "range": "± 512",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 947,
+            "range": "± 34",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 68851,
+            "range": "± 808",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 63841,
+            "range": "± 789",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 6178,
+            "range": "± 70",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 11759,
+            "range": "± 196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 16612,
+            "range": "± 365",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 4894,
+            "range": "± 130",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 274560,
+            "range": "± 3173.39",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1300403.2,
+            "range": "± 21738.54",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 66,
+            "range": "± 1",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 53,
+            "range": "± 3",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 60,
             "range": "± 0",
             "unit": "ns/iter"
           }
