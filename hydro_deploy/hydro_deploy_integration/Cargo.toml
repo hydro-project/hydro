@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 async-recursion = "1.0.0"
-async-trait = "0.1.54"
 bytes = "1.1.0"
 futures = "0.3.0"
 pin-project-lite = "0.2"

@@ -2761,7 +2761,6 @@ name = "hydro_deploy_integration"
 version = "0.17.0-alpha.4"
 dependencies = [
  "async-recursion",
- "async-trait",
  "bytes",
  "futures",
  "pin-project-lite",
@@ -6826,18 +6825,14 @@ version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
  "dfir_lang",
- "dfir_rs",
- "futures",
  "prettyplease",
  "proc-macro2",
  "quote",
  "serde",
  "serde-wasm-bindgen",
  "syn 2.0.111",
- "tokio",
  "wasm-bindgen",
  "wasm-bindgen-test",
- "web-sys",
 ]
 
 [[package]]
