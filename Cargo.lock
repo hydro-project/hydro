@@ -1894,7 +1894,6 @@ dependencies = [
  "sealed",
  "serde",
  "serde_json",
- "sinktools",
  "slotmap",
  "static_assertions",
  "time",
