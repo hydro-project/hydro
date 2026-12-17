@@ -76,7 +76,11 @@ pub struct OperatorConstraints {
     /// What named or numbered output ports to expect?
     pub ports_out: Option<fn() -> PortListSpec>,
 
-    /// Determines if this input must be preceeded by a stratum barrier.
+    /// Determines if this input must be fed across a tick or loop-iteration boundary (a
+    /// `defer_tick()` / `defer_tick_lazy()` back-edge), and if so how. See [`DelayType`].
+    ///
+    /// Such an edge always gets a (double-buffered) handoff. Blocking operators like `fold` do
+    /// not need one: they fuse into the subgraph of their input and run after it drains.
     pub input_delaytype_fn: fn(&PortIndexValue) -> Option<DelayType>,
     /// The operator's codegen. Returns code that is emited is several different locations. See [`OperatorWriteOutput`].
     pub write_fn: WriteFn,

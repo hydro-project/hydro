@@ -84,6 +84,36 @@ fn find_subgraph_unionfind(
         })
         .collect::<SparseSecondaryMap<_, _>>();
 
+    // Seed the colors of linear (unary-in, unary-out) operators from the edges that are certain
+    // to become handoffs: an operator fed by a handoff pulls from it, and an operator feeding a
+    // handoff pushes into it. Without this, a chain of linear operators bounded on both ends by
+    // such edges has no color anywhere, `can_connect_colorize`'s `(None, None)` case never makes
+    // progress, and every edge in the chain ends up as a handoff of its own.
+    //
+    // The edges that become handoffs regardless of coloring are the ones the merge loop below
+    // skips: edges into or out of an existing handoff node, edges crossing loop contexts, and
+    // edge barriers (`DelayType`). Handoffs inserted *between* subgraphs by the merge itself are
+    // not known yet, which is fine: they are the result of coloring, not an input to it.
+    for (edge_id, (src, dst)) in partitioned_graph.edges() {
+        let is_boundary = matches!(partitioned_graph.node(src), GraphNode::Handoff { .. })
+            || matches!(partitioned_graph.node(dst), GraphNode::Handoff { .. })
+            || partitioned_graph.node_loop(src) != partitioned_graph.node_loop(dst)
+            || tick_edges.contains_key(edge_id);
+        if !is_boundary {
+            continue;
+        }
+        if !matches!(partitioned_graph.node(src), GraphNode::Handoff { .. })
+            && !node_color.contains_key(src)
+        {
+            node_color.insert(src, Color::Push);
+        }
+        if !matches!(partitioned_graph.node(dst), GraphNode::Handoff { .. })
+            && !node_color.contains_key(dst)
+        {
+            node_color.insert(dst, Color::Pull);
+        }
+    }
+
     // Pre-compute all predecessor edges for the topological sort.
     let mut all_preds: SecondaryMap<GraphNodeId, Vec<GraphNodeId>> = SecondaryMap::new();
 
