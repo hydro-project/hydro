@@ -50,7 +50,8 @@ pub enum Bounded {}
 #[sealed]
 impl Boundedness for Bounded {
     const BOUNDED: bool = true;
-    type PreserveOrderIfBounded<InO: crate::live_collections::stream::Ordering> = InO;
+    type PreserveOrderIfBounded<InO: crate::live_collections::stream::Ordering> =
+        <InO as crate::live_collections::stream::Ordering>::DropGapFree;
 }
 
 #[sealed]

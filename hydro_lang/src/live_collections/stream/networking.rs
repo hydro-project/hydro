@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use stageleft::{q, quote_type};
 use syn::parse_quote;
 
-use super::{ExactlyOnce, MinOrder, Ordering, Stream, TotalOrder};
+use super::{ExactlyOnce, IsOrdered, MinOrder, Ordering, Stream, TotalOrder};
 use crate::compile::ir::{DebugInstantiate, HydroIrOpMetadata, HydroNode, HydroRoot};
 use crate::live_collections::boundedness::{Boundedness, Unbounded};
 use crate::live_collections::keyed_singleton::KeyedSingleton;
@@ -159,6 +159,25 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved with `TCP.fail_stop()`: `GapFree` in, `GapFree` out. With `TCP.lossy(..)` the output is `TotalOrder`, and with `TCP.lossy_delayed_forever()` it is `NoOrder`.
+    ///
+    /// A fail-stop channel delivers a prefix of what was sent, which still starts at the first element, so a complete sequence arrives complete.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.send(&p2, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn send<L2, N: NetworkFor<T>>(
         self,
         to: &Process<'a, L2>,
@@ -243,7 +262,7 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
         self,
         other: &Cluster<'a, L2>,
         nondet_membership: NonDet,
-    ) -> Stream<T, Cluster<'a, L2>, Unbounded, O, R>
+    ) -> Stream<T, Cluster<'a, L2>, Unbounded, <O as Ordering>::DropGapFree, R>
     where
         T: Clone + Serialize + DeserializeOwned,
     {
@@ -290,15 +309,41 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Members that join after the broadcast starts only receive a suffix of the stream. Use `broadcast_closed` when membership is fixed at deploy time.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> =
+    ///     input.broadcast(&cluster, TCP.fail_stop().bincode(), nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn broadcast<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
         via: N,
         nondet_membership: NonDet,
-    ) -> Stream<T, Cluster<'a, L2>, Unbounded, <O as MinOrder<N::OrderingGuarantee>>::Min, R>
+    ) -> Stream<
+        T,
+        Cluster<'a, L2>,
+        Unbounded,
+        <<O as Ordering>::DropGapFree as MinOrder<N::OrderingGuarantee>>::Min,
+        R,
+    >
     where
         T: Clone + Serialize + DeserializeOwned,
-        O: MinOrder<N::OrderingGuarantee>,
+        <O as Ordering>::DropGapFree: MinOrder<N::OrderingGuarantee>,
     {
         let ids = track_membership(self.location.source_cluster_membership_stream(
             to,
@@ -352,6 +397,25 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved with `TCP.fail_stop()`: `GapFree` in, `GapFree` out.
+    ///
+    /// Membership is fixed at deploy time, so every member is present from the start and receives its copy from the first element.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.broadcast_closed(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn broadcast_closed<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -378,8 +442,11 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
         // Late joiners will receive no data from this broadcast, which is
         // future-monotone and eventually consistent (a safe under-approximation).
         self.cross_product(member_ids)
+            // every member receives the whole sequence, from its first element, so the
+            // per-member sequences keep this stream's ordering (including `GapFree`)
+            .assume_ordering_trusted::<O>(nondet!(/** each member gets a complete copy */))
             .map(q!(|(data, member_id)| (member_id, data)))
-            .into_keyed()
+            .into_keyed_preserving_order()
             .demux(to, via)
             .assert_has_consistency_of_trusted(manual_proof!(/** closed broadcast will materialze the same elements on each member */))
     }
@@ -464,7 +531,7 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
     }
 }
 
-impl<'a, T, L: Location<'a>, B: Boundedness> Stream<T, L, B, TotalOrder, ExactlyOnce> {
+impl<'a, T, L: Location<'a>, B: Boundedness, O: IsOrdered> Stream<T, L, B, O, ExactlyOnce> {
     /// Creates an external output for embedded deployment mode.
     ///
     /// The `name` parameter specifies the name of the field in the generated
@@ -528,7 +595,7 @@ impl<'a, T, L, L2, B: Boundedness, O: Ordering, R: Retries>
     pub fn demux_bincode(
         self,
         other: &Cluster<'a, L2>,
-    ) -> Stream<T, Cluster<'a, L2>, Unbounded, O, R>
+    ) -> Stream<T, Cluster<'a, L2>, Unbounded, <O as Ordering>::DropGapFree, R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -572,6 +639,27 @@ impl<'a, T, L, L2, B: Boundedness, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "DropConsistency type")]
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// The input is split by destination, so each member receives only a subset of the elements.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input
+    ///     .map(q!(|x| (MemberId::<()>::from_raw_id(x % 2), x)))
+    ///     .demux(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn demux<N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -580,18 +668,18 @@ impl<'a, T, L, L2, B: Boundedness, O: Ordering, R: Retries>
         T,
         Cluster<'a, L2, NoConsistency>,
         Unbounded,
-        <O as MinOrder<N::OrderingGuarantee>>::Min,
+        <<O as Ordering>::DropGapFree as MinOrder<N::OrderingGuarantee>>::Min,
         R,
     >
     where
         T: Serialize + DeserializeOwned,
-        O: MinOrder<N::OrderingGuarantee>,
+        <O as Ordering>::DropGapFree: MinOrder<N::OrderingGuarantee>,
     {
         self.into_keyed().demux(to, via)
     }
 }
 
-impl<'a, T, L, B: Boundedness> Stream<T, Process<'a, L>, B, TotalOrder, ExactlyOnce> {
+impl<'a, T, L, B: Boundedness, O: IsOrdered> Stream<T, Process<'a, L>, B, O, ExactlyOnce> {
     #[deprecated = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"]
     /// Distributes elements of this stream to cluster members in a round-robin fashion, using
     /// [`bincode`] to serialize/deserialize messages.
@@ -694,22 +782,49 @@ impl<'a, T, L, B: Boundedness> Stream<T, Process<'a, L>, B, TotalOrder, ExactlyO
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Each member receives every n-th element, so no member holds the complete sequence.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> =
+    ///     input.round_robin(&cluster, TCP.fail_stop().bincode(), nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn round_robin<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
         via: N,
         nondet_membership: NonDet,
-    ) -> Stream<T, Cluster<'a, L2>, Unbounded, N::OrderingGuarantee, ExactlyOnce>
+    ) -> Stream<
+        T,
+        Cluster<'a, L2>,
+        Unbounded,
+        <N::OrderingGuarantee as Ordering>::DropGapFree,
+        ExactlyOnce,
+    >
     where
         T: Serialize + DeserializeOwned,
     {
-        let ids = track_membership(self.location.source_cluster_membership_stream(
+        let this = self.make_totally_ordered();
+        let ids = track_membership(this.location.source_cluster_membership_stream(
             to,
             nondet!(/** dropped prefixes don't affect broadcast */),
         ));
         sliced! {
             let members_snapshot = use(ids, nondet_membership);
-            let elements = use(self.enumerate(), nondet_membership);
+            let elements = use(this.enumerate(), nondet_membership);
 
             let current_members = members_snapshot
                 .filter(q!(|b| *b))
@@ -731,8 +846,8 @@ impl<'a, T, L, B: Boundedness> Stream<T, Process<'a, L>, B, TotalOrder, ExactlyO
     }
 }
 
-impl<'a, T, L, B: Boundedness, C: Consistency>
-    Stream<T, Cluster<'a, L, C>, B, TotalOrder, ExactlyOnce>
+impl<'a, T, L, B: Boundedness, C: Consistency, O: IsOrdered>
+    Stream<T, Cluster<'a, L, C>, B, O, ExactlyOnce>
 {
     #[deprecated = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"]
     /// Distributes elements of this stream to cluster members in a round-robin fashion, using
@@ -842,22 +957,50 @@ impl<'a, T, L, B: Boundedness, C: Consistency>
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Each destination receives every n-th element of each sender.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = cluster.embedded_input_gap_free("input");
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, TotalOrder> =
+    ///     input.round_robin(&cluster, TCP.fail_stop().bincode(), nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn round_robin<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
         via: N,
         nondet_membership: NonDet,
-    ) -> KeyedStream<MemberId<L>, T, Cluster<'a, L2>, Unbounded, N::OrderingGuarantee, ExactlyOnce>
+    ) -> KeyedStream<
+        MemberId<L>,
+        T,
+        Cluster<'a, L2>,
+        Unbounded,
+        <N::OrderingGuarantee as Ordering>::DropGapFree,
+        ExactlyOnce,
+    >
     where
         T: Serialize + DeserializeOwned,
     {
-        let ids = track_membership(self.location.source_cluster_membership_stream(
+        let this = self.make_totally_ordered();
+        let ids = track_membership(this.location.source_cluster_membership_stream(
             to,
             nondet!(/** dropped prefixes don't affect broadcast */),
         ));
         sliced! {
             let members_snapshot = use(ids, nondet_membership);
-            let elements = use(self.enumerate(), nondet_membership);
+            let elements = use(this.enumerate(), nondet_membership);
 
             let current_members = members_snapshot
                 .filter(q!(|b| *b))
@@ -1001,6 +1144,25 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Preserved per sender with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, in each sender's group.
+    ///
+    /// Each sending member's group is a prefix of that member's own sequence. The groups are not merged, so no interleaving is introduced.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = cluster.embedded_input_gap_free("input");
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, GapFree> = input.send(&p1, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn send<L2, N: NetworkFor<T>>(
         self,
         to: &Process<'a, L2>,
@@ -1053,7 +1215,7 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
             },
         );
 
-        raw_stream.into_keyed()
+        raw_stream.into_keyed_preserving_order()
     }
 
     #[deprecated = "use Stream::broadcast(..., TCP.fail_stop().bincode()) instead"]
@@ -1108,7 +1270,7 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
         self,
         other: &Cluster<'a, L2>,
         nondet_membership: NonDet,
-    ) -> KeyedStream<MemberId<L>, T, Cluster<'a, L2>, Unbounded, O, R>
+    ) -> KeyedStream<MemberId<L>, T, Cluster<'a, L2>, Unbounded, <O as Ordering>::DropGapFree, R>
     where
         T: Clone + Serialize + DeserializeOwned,
     {
@@ -1163,6 +1325,26 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out, in each sender's group.
+    ///
+    /// A member that joins late receives only a suffix of each sender's stream.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = cluster.embedded_input_gap_free("input");
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, TotalOrder> =
+    ///     input.broadcast(&cluster, TCP.fail_stop().bincode(), nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn broadcast<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -1173,12 +1355,12 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
         T,
         Cluster<'a, L2>,
         Unbounded,
-        <O as MinOrder<N::OrderingGuarantee>>::Min,
+        <<O as Ordering>::DropGapFree as MinOrder<N::OrderingGuarantee>>::Min,
         R,
     >
     where
         T: Clone + Serialize + DeserializeOwned,
-        O: MinOrder<N::OrderingGuarantee>,
+        <O as Ordering>::DropGapFree: MinOrder<N::OrderingGuarantee>,
     {
         let ids = track_membership(self.location.source_cluster_membership_stream(
             to,
@@ -1206,6 +1388,26 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// This is only available in deployment targets with static cluster membership
     /// (legacy Hydro Deploy and simulation). On dynamic targets, use [`Stream::broadcast`].
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Preserved with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, in each sender's group.
+    ///
+    /// Membership is fixed, so every destination member receives each sender's complete sequence.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = cluster.embedded_input_gap_free("input");
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, GapFree> =
+    ///     input.broadcast_closed(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn broadcast_closed<L2: 'a, N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -1236,8 +1438,11 @@ impl<'a, T, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
             ));
 
         self.cross_product(member_ids)
+            // every member receives the whole sequence, from its first element, so the
+            // per-member sequences keep this stream's ordering (including `GapFree`)
+            .assume_ordering_trusted::<O>(nondet!(/** each member gets a complete copy */))
             .map(q!(|(data, member_id)| (member_id, data)))
-            .into_keyed()
+            .into_keyed_preserving_order()
             .demux(to, via)
             .assert_has_consistency_of_trusted(manual_proof!(
                 /// Closed broadcast with fixed membership: every source member sends to every
@@ -1346,7 +1551,7 @@ impl<'a, T, L, L2, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     pub fn demux_bincode(
         self,
         other: &Cluster<'a, L2>,
-    ) -> KeyedStream<MemberId<L>, T, Cluster<'a, L2>, Unbounded, O, R>
+    ) -> KeyedStream<MemberId<L>, T, Cluster<'a, L2>, Unbounded, <O as Ordering>::DropGapFree, R>
     where
         T: Serialize + DeserializeOwned,
     {
@@ -1400,6 +1605,27 @@ impl<'a, T, L, L2, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree`: `GapFree` in, `TotalOrder` out, in each sender's group.
+    ///
+    /// Each destination receives a subset of what each sender emits.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = cluster.embedded_input_gap_free("input");
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, TotalOrder> = input
+    ///     .map(q!(|x| (MemberId::<()>::from_raw_id(x % 2), x)))
+    ///     .demux(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn demux<N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -1409,12 +1635,12 @@ impl<'a, T, L, L2, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
         T,
         Cluster<'a, L2, NoConsistency>,
         Unbounded,
-        <O as MinOrder<N::OrderingGuarantee>>::Min,
+        <<O as Ordering>::DropGapFree as MinOrder<N::OrderingGuarantee>>::Min,
         R,
     >
     where
         T: Serialize + DeserializeOwned,
-        O: MinOrder<N::OrderingGuarantee>,
+        <O as Ordering>::DropGapFree: MinOrder<N::OrderingGuarantee>,
     {
         self.into_keyed().demux(to, via)
     }

@@ -1,4 +1,71 @@
 //! Definitions for the [`Stream`] live collection.
+//!
+//! # The `GapFree` ordering guarantee
+//!
+//! The `Order` type parameter of a [`Stream`] is one of three markers, from strongest to weakest:
+//!
+//! | Marker | Meaning |
+//! |---|---|
+//! | [`GapFree`] | Totally ordered, and the stream is the **complete** sequence from its first element. Nothing is skipped and nothing is missing at the start. |
+//! | [`TotalOrder`] | Totally ordered, but elements may be missing (holes) or the stream may start mid-sequence. |
+//! | [`NoOrder`] | No ordering guarantee. |
+//!
+//! A [`GapFree`] stream can be used anywhere a [`TotalOrder`] stream is accepted (all APIs
+//! bounded by [`IsOrdered`]). Going the other way requires an explicit, justified assumption
+//! with [`Stream::assume_gap_free`].
+//!
+//! ## Where `GapFree` comes from
+//!
+//! - [`Location::embedded_input_gap_free`](crate::location::Location::embedded_input_gap_free):
+//!   the embedding application promises that it feeds the complete sequence.
+//! - [`Stream::assume_gap_free`] / [`KeyedStream::assume_gap_free`]: a protocol establishes
+//!   completeness (for example with sequence numbers and retransmission) and says so.
+//! - `TCP.fail_stop()` channels preserve it (see the network table below).
+//!
+//! ## Operator rules
+//!
+//! "Preserve" means that `GapFree` in gives `GapFree` out. "Drop" means that `GapFree` in gives
+//! [`TotalOrder`] out. `NoOrder` inputs stay `NoOrder` for every row. Every row below has a
+//! doctest on the operator's own documentation that is compiled against exactly the stated types.
+//!
+//! | Operator | Rule | Why |
+//! |---|---|---|
+//! | `map`, `inspect`, `enumerate` | Preserve | One output per input, same position. |
+//! | `scan`, `limit` | Preserve | Output is a prefix of the mapped input. A prefix has no holes and starts at the first element. |
+//! | `atomic`, `end_atomic`, `all_ticks`, `defer_tick` | Preserve | Move the stream between locations/ticks without adding or removing elements. |
+//! | `filter`, `filter_map`, `partition`, `unique` | Drop | Removed elements leave holes. |
+//! | `flat_map_ordered`, `flatten_ordered` | Drop | One input can become zero or many outputs. |
+//! | `cross_singleton`, `filter_if*` | Drop | An absent singleton or false signal removes elements. |
+//! | `filter_not_in`, `anti_join`, `join` | Drop | Rows are removed based on another collection. |
+//! | `chain` | Drop | The second stream starts mid-sequence. |
+//! | `batch`, `batch_atomic`, `sample_every` | Drop | Each batch after the first starts mid-sequence. |
+//! | `into_keyed` | Drop | Each group receives only part of the stream. |
+//! | `weaken_ordering` | Weaken | Always sound. |
+//! | `assume_gap_free` | Strengthen | Needs a [`NonDet`] justification. |
+//!
+//! ## Network rules
+//!
+//! The network table uses the transport's ordering guarantee, combined with the operator's own
+//! rule, as `Min(operator rule, transport)`. `GapFree` is the identity of `Min`, so a
+//! transport that is itself `GapFree` never weakens its input.
+//!
+//! | Operator | Receiving side | Rule | Why |
+//! |---|---|---|---|
+//! | `Stream::send` (process to process) | one process | Preserve (with `fail_stop`) | The receiver gets a prefix of the sent sequence. |
+//! | `Stream::send` (cluster members to a process) | per-sender groups | Preserve per sender (with `fail_stop`) | Each sender's group is a prefix of that sender's sequence. |
+//! | `Stream::broadcast_closed` | every member | Preserve (with `fail_stop`) | Membership is fixed, so every member gets a copy from the first element. |
+//! | `Stream::broadcast` | every member | Drop | A late joiner receives only a suffix. |
+//! | `Stream::demux`, `round_robin` | each member | Drop | Each member receives a subset. |
+//! | `KeyedStream::demux`, `send` | each member / process | Drop (with the operator's own rule) | Receivers see a subset of the input. |
+//!
+//! | Transport | Ordering contribution | `GapFree` in | Why |
+//! |---|---|---|---|
+//! | `TCP.fail_stop()` | `GapFree` | `GapFree` out | Delivery stops at the first failure, so what arrives is a prefix. |
+//! | `TCP.lossy(nondet)` | `TotalOrder` | `TotalOrder` out | Messages may be dropped in the middle. |
+//! | `TCP.lossy_delayed_forever()` | `NoOrder` | `NoOrder` out | Dropped messages are modeled as delayed forever, and delivery order is not preserved. |
+//!
+//! A reconnecting wrapper can re-establish `GapFree` over a lossy transport by detecting gaps
+//! with sequence numbers and retransmitting. See `hydro_test/examples/gap_free_reconnect.rs`.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -37,13 +104,27 @@ use crate::properties::{
 
 pub mod networking;
 
-/// A trait implemented by valid ordering markers ([`TotalOrder`] and [`NoOrder`]).
+/// A trait implemented by valid ordering markers ([`GapFree`], [`TotalOrder`] and [`NoOrder`]).
+///
+/// The markers form a lattice from strongest to weakest: `GapFree` > `TotalOrder` > `NoOrder`.
+/// Operators that may skip elements of the input (such as `filter`) produce
+/// `<O as Ordering>::DropGapFree`, which turns `GapFree` into `TotalOrder` and leaves the
+/// other orderings unchanged.
 #[sealed::sealed]
 pub trait Ordering:
-    MinOrder<Self, Min = Self> + MinOrder<TotalOrder, Min = Self> + MinOrder<NoOrder, Min = NoOrder>
+    MinOrder<Self, Min = Self>
+    + MinOrder<GapFree, Min = Self>
+    + MinOrder<TotalOrder>
+    + MinOrder<NoOrder, Min = NoOrder>
 {
     /// The [`StreamOrder`] corresponding to this type.
     const ORDERING_KIND: StreamOrder;
+
+    /// The ordering of a stream derived from one with this ordering by an operation that may
+    /// skip elements (such as a filter). [`GapFree`] becomes [`TotalOrder`] and the other
+    /// orderings are unchanged. This projection is idempotent.
+    type DropGapFree: Ordering<DropGapFree = Self::DropGapFree>
+        + MinOrder<Self, Min = Self::DropGapFree>;
 }
 
 /// Marks the stream as being totally ordered, which means that there are
@@ -54,6 +135,27 @@ pub enum TotalOrder {}
 #[sealed::sealed]
 impl Ordering for TotalOrder {
     const ORDERING_KIND: StreamOrder = StreamOrder::TotalOrder;
+    type DropGapFree = TotalOrder;
+}
+
+/// Marks the stream as being totally ordered (like [`TotalOrder`]) and additionally gap-free,
+/// which means that the stream contains every element of the underlying sequence it
+/// represents. No element has been dropped or skipped between any two consecutive elements.
+///
+/// This is a stronger guarantee than [`TotalOrder`], and it is only preserved by operators
+/// that keep a one-to-one correspondence between input and output elements (such as
+/// [`Stream::map`] and [`Stream::inspect`]). Operators that may skip elements (such as
+/// [`Stream::filter`]) or that merge several sequences produce a [`TotalOrder`] stream.
+///
+/// A gap-free guarantee is introduced at trusted boundaries (for example
+/// [`crate::location::Location::embedded_input_gap_free`]) or with the explicit
+/// [`Stream::assume_gap_free`] escape hatch.
+pub enum GapFree {}
+
+#[sealed::sealed]
+impl Ordering for GapFree {
+    const ORDERING_KIND: StreamOrder = StreamOrder::GapFree;
+    type DropGapFree = TotalOrder;
 }
 
 /// Marks the stream as having no order, which means that the order of
@@ -66,6 +168,7 @@ pub enum NoOrder {}
 #[sealed::sealed]
 impl Ordering for NoOrder {
     const ORDERING_KIND: StreamOrder = StreamOrder::NoOrder;
+    type DropGapFree = NoOrder;
 }
 
 /// Marker trait for an [`Ordering`] that is available when `Self` is a weaker guarantee than
@@ -83,9 +186,16 @@ pub trait MinOrder<Other: ?Sized> {
     type Min: Ordering;
 }
 
+// `GapFree` is the top of the lattice, so it is the identity for `MinOrder`.
+#[sealed::sealed]
+impl<O: Ordering> MinOrder<O> for GapFree {
+    type Min = O;
+}
+
+// Combining `TotalOrder` with anything yields at most `TotalOrder`.
 #[sealed::sealed]
 impl<O: Ordering> MinOrder<O> for TotalOrder {
-    type Min = O;
+    type Min = <O as Ordering>::DropGapFree;
 }
 
 #[sealed::sealed]
@@ -153,12 +263,16 @@ impl<R: Retries> MinRetries<R> for AtLeastOnce {
     label = "required here",
     note = "To intentionally process the stream by observing a non-deterministic (shuffled) order of elements, use `.assume_ordering`. This introduces non-determinism so avoid unless necessary."
 )]
-/// Marker trait that is implemented for the [`TotalOrder`] ordering guarantee.
+/// Marker trait that is implemented for the [`TotalOrder`] and [`GapFree`] ordering guarantees.
 pub trait IsOrdered: Ordering {}
 
 #[sealed::sealed]
 #[diagnostic::do_not_recommend]
 impl IsOrdered for TotalOrder {}
+
+#[sealed::sealed]
+#[diagnostic::do_not_recommend]
+impl IsOrdered for GapFree {}
 
 #[sealed::sealed]
 #[diagnostic::on_unimplemented(
@@ -310,7 +424,14 @@ where
             },
         );
 
-        from_previous_tick.chain(initial.filter_if(location.optional_first_tick(q!(())).is_some()))
+        // The cycle's declared type is `Self`. `chain` and `filter_if` conservatively drop
+        // `GapFree`, so restore the declared ordering with a cast; the data is unchanged.
+        let initial = initial
+            .filter_if(location.optional_first_tick(q!(())).is_some())
+            .assume_ordering_trusted::<O>(nondet!(/** cycle type is declared by the caller */));
+        from_previous_tick
+            .chain(initial)
+            .assume_ordering_trusted::<O>(nondet!(/** cycle type is declared by the caller */))
     }
 }
 
@@ -549,6 +670,22 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// Every input element produces exactly one output element, in the same position, so a complete input yields a complete output.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.map(q!(|x| x + 1));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn map<U, F>(self, f: impl IntoQuotedMut<'a, F, L>) -> Stream<U, L, B, O, R>
     where
         F: Fn(T) -> U + 'a,
@@ -592,7 +729,26 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn flat_map_ordered<U, I, F>(self, f: impl IntoQuotedMut<'a, F, L>) -> Stream<U, L, B, O, R>
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Each input can expand to zero or many outputs, so the output is not a one-to-one image of the input.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.flat_map_ordered(q!(|x| vec![x, x]));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn flat_map_ordered<U, I, F>(
+        self,
+        f: impl IntoQuotedMut<'a, F, L>,
+    ) -> Stream<U, L, B, <O as Ordering>::DropGapFree, R>
     where
         I: IntoIterator<Item = U>,
         F: Fn(T) -> I + 'a,
@@ -605,9 +761,13 @@ where
             HydroNode::FlatMap {
                 f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<U, L, B, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    U,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -683,7 +843,23 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn flatten_ordered<U>(self) -> Stream<U, L, B, O, R>
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Same as [`Stream::flat_map_ordered`] with the identity function.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.map(q!(|x| vec![x])).flatten_ordered();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn flatten_ordered<U>(self) -> Stream<U, L, B, <O as Ordering>::DropGapFree, R>
     where
         T: IntoIterator<Item = U>,
     {
@@ -729,7 +905,7 @@ where
     pub fn flat_map_stream_blocking<U, S, F>(
         self,
         f: impl IntoQuotedMut<'a, F, L>,
-    ) -> Stream<U, L, B, O, R>
+    ) -> Stream<U, L, B, <O as Ordering>::DropGapFree, R>
     where
         S: futures::Stream<Item = U>,
         F: Fn(T) -> S + 'a,
@@ -740,9 +916,13 @@ where
             HydroNode::FlatMapStreamBlocking {
                 f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<U, L, B, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    U,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -750,7 +930,7 @@ where
     /// For each item in the input stream, treat it as a [`futures::stream::Stream`] and
     /// emit its elements one by one. When the inner stream yields `Pending`, this operator
     /// yields as well.
-    pub fn flatten_stream_blocking<U>(self) -> Stream<U, L, B, O, R>
+    pub fn flatten_stream_blocking<U>(self) -> Stream<U, L, B, <O as Ordering>::DropGapFree, R>
     where
         T: futures::Stream<Item = U>,
     {
@@ -781,7 +961,26 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn filter<F>(self, f: impl IntoQuotedMut<'a, F, L>) -> Self
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Elements that fail the predicate leave holes in the sequence.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.filter(q!(|x| x % 2 == 0));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn filter<F>(
+        self,
+        f: impl IntoQuotedMut<'a, F, L>,
+    ) -> Stream<T, L, B, <O as Ordering>::DropGapFree, R>
     where
         F: Fn(&T) -> bool + 'a,
     {
@@ -793,7 +992,13 @@ where
             HydroNode::Filter {
                 f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self.location.new_node_metadata(Self::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    T,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -836,10 +1041,30 @@ where
         clippy::type_complexity,
         reason = "return type mirrors the input stream type"
     )]
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: both outputs are `TotalOrder`.
+    ///
+    /// Each output receives only part of the input, so neither is complete.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let (out, _other): (Stream<u32, _, Unbounded, TotalOrder>, Stream<u32, _, Unbounded, TotalOrder>) =
+    ///     input.partition(q!(|x| x % 2 == 0));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn partition<F>(
         self,
         f: impl IntoQuotedMut<'a, F, L>,
-    ) -> (Stream<T, L, B, O, R>, Stream<T, L, B, O, R>)
+    ) -> (
+        Stream<T, L, B, <O as Ordering>::DropGapFree, R>,
+        Stream<T, L, B, <O as Ordering>::DropGapFree, R>,
+    )
     where
         F: Fn(&T) -> bool + 'a,
     {
@@ -856,7 +1081,13 @@ where
                 inner: SharedNode(shared.0.clone()),
                 f: f.clone(),
                 is_true: true,
-                metadata: self.location.new_node_metadata(Self::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    T,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         );
 
@@ -866,7 +1097,13 @@ where
                 inner: SharedNode(shared.0),
                 f,
                 is_true: false,
-                metadata: self.location.new_node_metadata(Self::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    T,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         );
 
@@ -892,7 +1129,26 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn filter_map<U, F>(self, f: impl IntoQuotedMut<'a, F, L>) -> Stream<U, L, B, O, R>
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Elements for which the closure returns `None` leave holes in the sequence.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.filter_map(q!(|x| if x > 0 { Some(x) } else { None }));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn filter_map<U, F>(
+        self,
+        f: impl IntoQuotedMut<'a, F, L>,
+    ) -> Stream<U, L, B, <O as Ordering>::DropGapFree, R>
     where
         F: Fn(T) -> Option<U> + 'a,
     {
@@ -902,9 +1158,13 @@ where
             HydroNode::FilterMap {
                 f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<U, L, B, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    U,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -933,10 +1193,26 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// If the singleton is absent, every element is dropped, so the output can be empty or start late.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<(u32, i32), _, Unbounded, TotalOrder> = input.cross_singleton(process.singleton(q!(5)));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn cross_singleton<O2>(
         self,
         other: impl Into<Optional<O2, L, Bounded>>,
-    ) -> Stream<(T, O2), L, B, O, R>
+    ) -> Stream<(T, O2), L, B, <O as Ordering>::DropGapFree, R>
     where
         O2: Clone,
     {
@@ -948,9 +1224,13 @@ where
             HydroNode::CrossSingleton {
                 left: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
                 right: Box::new(other.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<(T, O2), L, B, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    (T, O2),
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -986,7 +1266,26 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn filter_if(self, signal: Singleton<bool, L, Bounded>) -> Stream<T, L, B, O, R> {
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// If the signal is false, the whole batch is dropped.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.filter_if(process.singleton(q!(true)));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn filter_if(
+        self,
+        signal: Singleton<bool, L, Bounded>,
+    ) -> Stream<T, L, B, <O as Ordering>::DropGapFree, R> {
         self.cross_singleton(signal.filter(q!(|b| *b)))
             .map(q!(|(d, _)| d))
     }
@@ -1026,7 +1325,10 @@ where
     /// # }
     /// ```
     #[deprecated(note = "use `filter_if` with `Optional::is_some()` instead")]
-    pub fn filter_if_some<U>(self, signal: Optional<U, L, Bounded>) -> Stream<T, L, B, O, R> {
+    pub fn filter_if_some<U>(
+        self,
+        signal: Optional<U, L, Bounded>,
+    ) -> Stream<T, L, B, <O as Ordering>::DropGapFree, R> {
         self.filter_if(signal.is_some())
     }
 
@@ -1065,7 +1367,10 @@ where
     /// # }
     /// ```
     #[deprecated(note = "use `filter_if` with `!Optional::is_some()` instead")]
-    pub fn filter_if_none<U>(self, other: Optional<U, L, Bounded>) -> Stream<T, L, B, O, R> {
+    pub fn filter_if_none<U>(
+        self,
+        other: Optional<U, L, Bounded>,
+    ) -> Stream<T, L, B, <O as Ordering>::DropGapFree, R> {
         self.filter_if(other.is_none())
     }
 
@@ -1129,7 +1434,23 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn unique(self) -> Stream<T, L, B, O, ExactlyOnce>
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Duplicates are removed, so the output no longer lines up one-to-one with the input.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.unique();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn unique(self) -> Stream<T, L, B, <O as Ordering>::DropGapFree, ExactlyOnce>
     where
         T: Eq + Hash,
     {
@@ -1137,9 +1458,13 @@ where
             self.location.clone(),
             HydroNode::Unique {
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<T, L, B, O, ExactlyOnce>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    T,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    ExactlyOnce,
+                >::collection_kind()),
             },
         )
     }
@@ -1169,7 +1494,29 @@ where
     /// # }));
     /// # }
     /// ```
-    pub fn filter_not_in<O2: Ordering, B2>(self, other: Stream<T, L, B2, O2, R>) -> Self
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Elements present in `other` are removed.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let batch = input.batch(&tick, nondet!(/** doc example */));
+    /// let seen = process.source_iter(q!([1u32])).batch(&tick, nondet!(/** doc example */));
+    /// let out: Stream<u32, _, Bounded, TotalOrder> = batch.filter_not_in(seen);
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn filter_not_in<O2: Ordering, B2>(
+        self,
+        other: Stream<T, L, B2, O2, R>,
+    ) -> Stream<T, L, B, <O as Ordering>::DropGapFree, R>
     where
         T: Eq + Hash,
         B2: IsBounded,
@@ -1181,9 +1528,13 @@ where
             HydroNode::Difference {
                 pos: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
                 neg: Box::new(other.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<T, L, Bounded, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    T,
+                    L,
+                    Bounded,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -1207,6 +1558,22 @@ where
     /// # }
     /// # }));
     /// # }
+    /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// The closure only observes elements. Nothing is added, removed or reordered.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.inspect(q!(|x| println!("{}", x)));
+    /// # drop(out);
+    /// # flow.finalize();
     /// ```
     pub fn inspect<F>(self, f: impl IntoQuotedMut<'a, F, L::DropConsistency>) -> Self
     where
@@ -1289,6 +1656,22 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// Exactly one `(index, element)` pair is emitted per input element.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<(usize, u32), _, Unbounded, GapFree> = input.enumerate();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn enumerate(self) -> Stream<(usize, T), L, B, O, R>
     where
         O: IsOrdered,
@@ -1298,13 +1681,9 @@ where
             self.location.clone(),
             HydroNode::Enumerate {
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self.location.new_node_metadata(Stream::<
-                    (usize, T),
-                    L,
-                    B,
-                    TotalOrder,
-                    ExactlyOnce,
-                >::collection_kind()),
+                metadata: self.location.new_node_metadata(
+                    Stream::<(usize, T), L, B, O, ExactlyOnce>::collection_kind(),
+                ),
             },
         )
     }
@@ -1573,10 +1952,26 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// Taking the first `n` elements yields a prefix of the input, which is gap-free if the input is.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.limit(q!(10));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn limit(
         self,
         n: impl QuotedWithContext<'a, usize, L> + Copy + 'a,
-    ) -> Stream<T, L, B, TotalOrder, ExactlyOnce>
+    ) -> Stream<T, L, B, O, ExactlyOnce>
     where
         O: IsOrdered,
         R: IsExactlyOnce,
@@ -1595,6 +1990,9 @@ where
                     }
                 }
             }),
+        )
+        .assume_ordering_trusted::<O>(
+            nondet!(/** a prefix keeps the order and still starts at the first element */),
         )
     }
 
@@ -1696,11 +2094,27 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// A scan emits one output per input and stops at the first `None`, so the output is always a prefix of the mapped input. A prefix still starts at the first element and has no holes.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.scan(q!(|| 0), q!(|acc, x| { *acc += x; Some(*acc) }));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn scan<A, U, I, F>(
         self,
         init: impl IntoQuotedMut<'a, I, L>,
         f: impl IntoQuotedMut<'a, F, L>,
-    ) -> Stream<U, L, B, TotalOrder, ExactlyOnce>
+    ) -> Stream<U, L, B, O, ExactlyOnce>
     where
         O: IsOrdered,
         R: IsExactlyOnce,
@@ -1716,9 +2130,9 @@ where
                 init,
                 acc: f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self.location.new_node_metadata(
-                    Stream::<U, L, B, TotalOrder, ExactlyOnce>::collection_kind(),
-                ),
+                metadata: self
+                    .location
+                    .new_node_metadata(Stream::<U, L, B, O, ExactlyOnce>::collection_kind()),
             },
         )
     }
@@ -1760,7 +2174,7 @@ where
         self,
         init: impl IntoQuotedMut<'a, I, L>,
         f: impl IntoQuotedMut<'a, F, L>,
-    ) -> Stream<U, L, B, TotalOrder, ExactlyOnce>
+    ) -> Stream<U, L, B, O, ExactlyOnce>
     where
         O: IsOrdered,
         R: IsExactlyOnce,
@@ -1777,9 +2191,9 @@ where
                 init,
                 acc: f,
                 input: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self.location.new_node_metadata(
-                    Stream::<U, L, B, TotalOrder, ExactlyOnce>::collection_kind(),
-                ),
+                metadata: self
+                    .location
+                    .new_node_metadata(Stream::<U, L, B, O, ExactlyOnce>::collection_kind()),
             },
         )
     }
@@ -1905,11 +2319,28 @@ where
     /// # Non-Determinism
     /// The output stream is non-deterministic in which elements are sampled, since this
     /// is controlled by a clock.
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Samples are taken from batches and dropped when the interval has not elapsed.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder, hydro_lang::live_collections::stream::AtLeastOnce> =
+    ///     input.sample_every(q!(std::time::Duration::from_secs(1)), nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn sample_every(
         self,
         interval: impl QuotedWithContext<'a, std::time::Duration, L> + Copy + 'a,
         nondet: NonDet,
-    ) -> Stream<T, L::DropConsistency, Unbounded, O, AtLeastOnce>
+    ) -> Stream<T, L::DropConsistency, Unbounded, <O as Ordering>::DropGapFree, AtLeastOnce>
     where
         L: TopLevel<'a>,
     {
@@ -1972,6 +2403,22 @@ where
     ///
     /// This is useful to enforce local consistency constraints, such as ensuring that a write is
     /// processed before an acknowledgement is emitted.
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out (also through [`Stream::end_atomic`]).
+    ///
+    /// Entering and leaving an atomic region changes where the stream is observed, not which elements it contains.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.atomic().end_atomic();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn atomic(self) -> Stream<T, Atomic<L>, B, O, R> {
         let id = self.location.flow_state().borrow_mut().next_clock_id();
         let out_location = Atomic {
@@ -1997,18 +2444,40 @@ where
     ///
     /// # Non-Determinism
     /// The batch boundaries are non-deterministic and may change across executions.
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// A batch is a slice of the stream, and every batch after the first starts in the middle of the sequence. Use [`Stream::assume_gap_free`] to restate the guarantee if the program can justify it.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let out: Stream<u32, _, Bounded, TotalOrder> = input.batch(&tick, nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn batch<L2: Location<'a, DropConsistency = L::DropConsistency>>(
         self,
         tick: &Tick<L2>,
         _nondet: NonDet,
-    ) -> Stream<T, Tick<L::DropConsistency>, Bounded, O, R> {
+    ) -> Stream<T, Tick<L::DropConsistency>, Bounded, <O as Ordering>::DropGapFree, R> {
         assert_eq!(Location::id(tick.outer()), Location::id(&self.location));
         Stream::new(
             tick.drop_consistency(),
             HydroNode::Batch {
                 inner: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: tick
-                    .new_node_metadata(Stream::<T, Tick<L>, Bounded, O, R>::collection_kind()),
+                metadata: tick.new_node_metadata(Stream::<
+                    T,
+                    Tick<L>,
+                    Bounded,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -2071,8 +2540,13 @@ where
     ) -> Stream<T, L::DropConsistency, B, O2, R> {
         if O::ORDERING_KIND == O2::ORDERING_KIND {
             self.use_ordering_type().weaken_consistency()
-        } else if O2::ORDERING_KIND == StreamOrder::NoOrder {
-            // We can always weaken the ordering guarantee
+        } else if O2::ORDERING_KIND.rank() < O::ORDERING_KIND.rank()
+            || (O::ORDERING_KIND != StreamOrder::NoOrder
+                && O2::ORDERING_KIND == StreamOrder::GapFree)
+        {
+            // We can always weaken the ordering guarantee. Strengthening a total order to
+            // gap-free does not change the order of elements, so it is also a plain cast
+            // (the caller asserts the property via `nondet`).
             let target_location = self.location().drop_consistency();
             Stream::new(
                 target_location.clone(),
@@ -2119,8 +2593,12 @@ where
     ) -> Stream<T, L, B, O2, R> {
         if O::ORDERING_KIND == O2::ORDERING_KIND {
             self.use_ordering_type()
-        } else if O2::ORDERING_KIND == StreamOrder::NoOrder {
-            // We can always weaken the ordering guarantee
+        } else if O2::ORDERING_KIND.rank() < O::ORDERING_KIND.rank()
+            || (O::ORDERING_KIND != StreamOrder::NoOrder
+                && O2::ORDERING_KIND == StreamOrder::GapFree)
+        {
+            // We can always weaken the ordering guarantee. Strengthening a total order to
+            // gap-free does not change the order of elements, so it is also a plain cast.
             Stream::new(
                 self.location.clone(),
                 HydroNode::Cast {
@@ -2153,18 +2631,83 @@ where
 
     /// Weakens the ordering guarantee provided by the stream to `O2`, with the type-system
     /// enforcing that `O2` is weaker than the input ordering guarantee.
+    ///
+    /// # `GapFree` behavior
+    /// Weakens the guarantee to any weaker ordering, such as `GapFree` to `TotalOrder` or `NoOrder`.
+    ///
+    /// Weakening is always sound, so it needs no [`NonDet`]. The reverse direction requires [`Stream::assume_gap_free`] or [`Stream::assume_ordering`].
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.weaken_ordering::<TotalOrder>();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn weaken_ordering<O2: WeakerOrderingThan<O>>(self) -> Stream<T, L, B, O2, R> {
         let nondet = nondet!(/** this is a weaker ordering guarantee, so it is safe to assume */);
         self.assume_ordering_trusted::<O2>(nondet)
     }
 
-    /// Strengthens the ordering guarantee to `TotalOrder`, given that `O: IsOrdered`, which
-    /// implies that `O == TotalOrder`.
+    /// Converts the ordering guarantee to `TotalOrder`, given that `O: IsOrdered`, which
+    /// implies that `O` is either `TotalOrder` or `GapFree`.
+    ///
+    /// # `GapFree` behavior
+    /// Converts `GapFree` to `TotalOrder` (and leaves `TotalOrder` as is).
+    ///
+    /// Useful for APIs that are written against exactly `TotalOrder`.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> = input.make_totally_ordered();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn make_totally_ordered(self) -> Stream<T, L, B, TotalOrder, R>
     where
         O: IsOrdered,
     {
         self.assume_ordering_trusted(nondet!(/** no-op */))
+    }
+
+    /// Asserts that this totally-ordered stream is [`GapFree`]: no element of the underlying
+    /// sequence has been skipped between any two consecutive elements.
+    ///
+    /// This is an escape hatch for inputs whose source guarantees completeness (for example
+    /// a lossless external feed) but where the type system cannot prove it.
+    ///
+    /// # Non-Determinism
+    /// Any mistake in this assumption will propagate into the guarantees for the rest of the
+    /// program.
+    ///
+    /// # `GapFree` behavior
+    /// Strengthens `TotalOrder` (or `GapFree`) to `GapFree`, on the caller's say-so.
+    ///
+    /// This is the escape hatch for protocols that establish completeness by other means, for example by sequence numbers or by retransmission. The [`NonDet`] argument records why the assumption holds.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let total: Stream<u32, _, Unbounded, TotalOrder> = input.weaken_ordering::<TotalOrder>();
+    /// let out: Stream<u32, _, Unbounded, GapFree> = total.assume_gap_free(nondet!(/** doc example */));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
+    pub fn assume_gap_free(self, nondet: NonDet) -> Stream<T, L::DropConsistency, B, GapFree, R>
+    where
+        O: IsOrdered,
+    {
+        self.assume_ordering(nondet)
     }
 
     /// Explicitly "casts" the stream to a type with a different retries
@@ -2422,7 +2965,7 @@ impl<'a, T, L: Location<'a>, O: Ordering, R: Retries> Stream<T, L, Unbounded, O,
     }
 }
 
-impl<'a, T, L: Location<'a>, B: Boundedness, R: Retries> Stream<T, L, B, TotalOrder, R> {
+impl<'a, T, L: Location<'a>, B: Boundedness, O: IsOrdered, R: Retries> Stream<T, L, B, O, R> {
     /// Produces a new stream that combines the elements of the two input streams,
     /// preserving the relative order of elements within each input.
     ///
@@ -2450,9 +2993,9 @@ impl<'a, T, L: Location<'a>, B: Boundedness, R: Retries> Stream<T, L, B, TotalOr
     /// # }));
     /// # }
     /// ```
-    pub fn merge_ordered<R2: Retries>(
+    pub fn merge_ordered<O2: IsOrdered, R2: Retries>(
         self,
-        other: Stream<T, L, B, TotalOrder, R2>,
+        other: Stream<T, L, B, O2, R2>,
         _nondet: NonDet,
     ) -> Stream<T, L::DropConsistency, B, TotalOrder, <R as MinRetries<R2>>::Min>
     where
@@ -2549,10 +3092,37 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: the result is at most `TotalOrder`.
+    ///
+    /// The second stream starts in the middle of the combined sequence. Even when both inputs are gap-free, their concatenation is not the original sequence.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let batch: Stream<u32, _, Bounded, GapFree> = input
+    ///     .clone()
+    ///     .batch(&tick, nondet!(/** doc example */))
+    ///     .assume_gap_free(nondet!(/** doc example: pretend the batch is the full prefix */));
+    /// let out: Stream<u32, _, Bounded, TotalOrder> = batch.clone().chain(batch);
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn chain<O2: Ordering, R2: Retries, B2: Boundedness>(
         self,
         other: Stream<T, L, B2, O2, R2>,
-    ) -> Stream<T, L, B2, <O as MinOrder<O2>>::Min, <R as MinRetries<R2>>::Min>
+    ) -> Stream<
+        T,
+        L,
+        B2,
+        <<O as MinOrder<O2>>::Min as Ordering>::DropGapFree,
+        <R as MinRetries<R2>>::Min,
+    >
     where
         B: IsBounded,
         O: MinOrder<O2>,
@@ -2569,7 +3139,7 @@ where
                     T,
                     L,
                     B2,
-                    <O as MinOrder<O2>>::Min,
+                    <<O as MinOrder<O2>>::Min as Ordering>::DropGapFree,
                     <R as MinRetries<R2>>::Min,
                 >::collection_kind()),
             },
@@ -2586,7 +3156,13 @@ where
     pub fn cross_product_nested_loop<T2, O2: Ordering + MinOrder<O>, R2: Retries>(
         self,
         other: Stream<T2, L, Bounded, O2, R2>,
-    ) -> Stream<(T, T2), L, Bounded, <O2 as MinOrder<O>>::Min, <R as MinRetries<R2>>::Min>
+    ) -> Stream<
+        (T, T2),
+        L,
+        Bounded,
+        <<O2 as MinOrder<O>>::Min as Ordering>::DropGapFree,
+        <R as MinRetries<R2>>::Min,
+    >
     where
         B: IsBounded,
         T: Clone,
@@ -2605,7 +3181,7 @@ where
                     (T, T2),
                     L,
                     Bounded,
-                    <O2 as MinOrder<O>>::Min,
+                    <<O2 as MinOrder<O>>::Min as Ordering>::DropGapFree,
                     <R as MinRetries<R2>>::Min,
                 >::collection_kind()),
             },
@@ -2652,7 +3228,7 @@ where
     pub fn repeat_with_keys<K, V2>(
         self,
         keys: KeyedSingleton<K, V2, L, Bounded>,
-    ) -> KeyedStream<K, T, L, Bounded, O, R>
+    ) -> KeyedStream<K, T, L, Bounded, <O as Ordering>::DropGapFree, R>
     where
         B: IsBounded,
         K: Clone,
@@ -2664,6 +3240,7 @@ where
             )
             .cross_product_nested_loop(self.make_bounded())
             .into_keyed()
+            .use_ordering_type()
     }
 
     /// Consumes a stream of `Future<T>`, resolving each future while blocking subgraph
@@ -2779,6 +3356,25 @@ where
     /// # stream.map(|i| assert!(expected.contains(&i)));
     /// # }));
     /// # }
+    /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out (or `NoOrder` when both sides are unbounded).
+    ///
+    /// An inner join drops rows without a match. When the right side is bounded, the left side's order is kept (minus `GapFree`).
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let out: Stream<(u32, (u32, u32)), _, Unbounded, TotalOrder> = input
+    ///     .map(q!(|x| (x, x)))
+    ///     .join(process.source_iter(q!([(1u32, 1u32)])));
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn join<V2, B2: Boundedness, O2: Ordering, R2: Retries>(
         self,
         n: Stream<(K, V2), L, B2, O2, R2>,
@@ -2845,10 +3441,30 @@ where
     /// # }
     /// # }));
     /// # }
+    /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: `GapFree` in, `TotalOrder` out.
+    ///
+    /// Rows whose key appears in `n` are removed.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let rows = input.map(q!(|x| (x, x))).batch(&tick, nondet!(/** doc example */));
+    /// let blocked = process.source_iter(q!([1u32])).batch(&tick, nondet!(/** doc example */));
+    /// let out: Stream<(u32, u32), _, Bounded, TotalOrder> = rows.anti_join(blocked);
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn anti_join<O2: Ordering, R2: Retries>(
         self,
         n: Stream<K, L, Bounded, O2, R2>,
-    ) -> Stream<(K, V1), L, B, O, R>
+    ) -> Stream<(K, V1), L, B, <O as Ordering>::DropGapFree, R>
     where
         K: Eq + Hash,
     {
@@ -2859,9 +3475,13 @@ where
             HydroNode::AntiJoin {
                 pos: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
                 neg: Box::new(n.ir_node.replace(HydroNode::Placeholder)),
-                metadata: self
-                    .location
-                    .new_node_metadata(Stream::<(K, V1), L, B, O, R>::collection_kind()),
+                metadata: self.location.new_node_metadata(Stream::<
+                    (K, V1),
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -2896,7 +3516,28 @@ impl<'a, K, V, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
     /// # }));
     /// # }
     /// ```
-    pub fn into_keyed(self) -> KeyedStream<K, V, L, B, O, R> {
+    pub fn into_keyed(self) -> KeyedStream<K, V, L, B, <O as Ordering>::DropGapFree, R> {
+        KeyedStream::new(
+            self.location.clone(),
+            HydroNode::Cast {
+                inner: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
+                metadata: self.location.new_node_metadata(KeyedStream::<
+                    K,
+                    V,
+                    L,
+                    B,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
+            },
+        )
+    }
+
+    /// Like [`Stream::into_keyed`], but keeps the ordering guarantee `O` on each group.
+    ///
+    /// Only for internal use where each key's group is known to be a complete, unmodified
+    /// sequence (for example, one group per sending cluster member).
+    pub(crate) fn into_keyed_preserving_order(self) -> KeyedStream<K, V, L, B, O, R> {
         KeyedStream::new(
             self.location.clone(),
             HydroNode::Cast {
@@ -2960,13 +3601,18 @@ where
         self,
         tick: &Tick<L2>,
         _nondet: NonDet,
-    ) -> Stream<T, Tick<L::DropConsistency>, Bounded, O, R> {
+    ) -> Stream<T, Tick<L::DropConsistency>, Bounded, <O as Ordering>::DropGapFree, R> {
         Stream::new(
             tick.drop_consistency(),
             HydroNode::Batch {
                 inner: Box::new(self.ir_node.replace(HydroNode::Placeholder)),
-                metadata: tick
-                    .new_node_metadata(Stream::<T, Tick<L>, Bounded, O, R>::collection_kind()),
+                metadata: tick.new_node_metadata(Stream::<
+                    T,
+                    Tick<L>,
+                    Bounded,
+                    <O as Ordering>::DropGapFree,
+                    R,
+                >::collection_kind()),
             },
         )
     }
@@ -3084,6 +3730,27 @@ where
 {
     /// Asynchronously yields this batch of elements outside the tick as an unbounded stream,
     /// which will stream all the elements across _all_ tick iterations by concatenating the batches.
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// Concatenating the per-tick batches back together restores the original sequence, as long as the tick stream was gap-free to begin with.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let batch: Stream<u32, _, Bounded, GapFree> = input
+    ///     .clone()
+    ///     .batch(&tick, nondet!(/** doc example */))
+    ///     .assume_gap_free(nondet!(/** doc example: pretend the batch is the full prefix */));
+    /// let out: Stream<u32, _, Unbounded, GapFree> = batch.all_ticks();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn all_ticks(self) -> Stream<T, L, Unbounded, O, R> {
         Stream::new(
             self.location.outer().clone(),
@@ -3198,6 +3865,27 @@ where
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved: `GapFree` in, `GapFree` out.
+    ///
+    /// The same elements appear one tick later, in the same order.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let process = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = process.embedded_input_gap_free("input");
+    /// let tick = process.tick();
+    /// let batch: Stream<u32, _, Bounded, GapFree> = input
+    ///     .clone()
+    ///     .batch(&tick, nondet!(/** doc example */))
+    ///     .assume_gap_free(nondet!(/** doc example: pretend the batch is the full prefix */));
+    /// let out: Stream<u32, _, Bounded, GapFree> = batch.defer_tick();
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn defer_tick(self) -> Stream<T, Tick<L>, Bounded, O, R> {
         Stream::new(
             self.location.clone(),
@@ -3240,6 +3928,85 @@ mod tests {
     use crate::nondet::nondet;
 
     mod backtrace_chained_ops;
+
+    /// Compile-time checks for how the `GapFree` ordering propagates through operators.
+    /// Each helper only type-checks if the stream has exactly the stated ordering.
+    #[cfg(any(feature = "deploy", feature = "sim"))]
+    mod gap_free {
+        use super::*;
+        use crate::live_collections::boundedness::Unbounded;
+        use crate::live_collections::stream::{GapFree, Stream};
+
+        fn is_gap_free<'a, T, L: Location<'a>>(_: &Stream<T, L, Unbounded, GapFree>) {}
+        fn is_total<'a, T, L: Location<'a>>(_: &Stream<T, L, Unbounded, TotalOrder>) {}
+        fn is_no_order<'a, T, L: Location<'a>>(_: &Stream<T, L, Unbounded, NoOrder>) {}
+
+        #[test]
+        fn gap_free_propagation() {
+            let mut flow = FlowBuilder::new();
+            let node = flow.process::<()>();
+            let input = node.embedded_input_gap_free::<u32>("input");
+            is_gap_free(&input);
+
+            // one-to-one operators preserve the property
+            let mapped = input.clone().map(q!(|x| x + 1));
+            is_gap_free(&mapped);
+            is_gap_free(&input.clone().inspect(q!(|_| {})));
+            is_gap_free(&input.clone().enumerate());
+
+            // operators that may skip elements drop to TotalOrder
+            is_total(&input.clone().filter(q!(|x| *x > 0)));
+            is_total(&input.clone().filter_map(q!(|x| Some(x))));
+            is_total(&input.clone().flat_map_ordered(q!(|x| [x])));
+
+            // weakening works, strengthening requires an explicit assumption
+            is_total(&input.clone().weaken_ordering::<TotalOrder>());
+            is_no_order(&input.clone().weaken_ordering::<NoOrder>());
+            let assumed: Stream<u32, _, Unbounded, GapFree> = input
+                .clone()
+                .filter(q!(|x| *x > 0))
+                .assume_gap_free(nondet!(/** test */));
+            is_gap_free(&assumed);
+
+            // order-sensitive aggregations accept GapFree streams, like TotalOrder ones
+            let _first = input.clone().first();
+            let _folded = input.clone().fold(q!(|| 0u32), q!(|acc, x| *acc += x));
+
+            // combining with a TotalOrder stream yields the weaker guarantee
+            let tick = node.tick();
+            let b = input.clone().batch(&tick, nondet!(/** test */));
+            let _: &Stream<u32, _, crate::live_collections::boundedness::Bounded, TotalOrder> = &b;
+
+            // keyed streams follow the same rules, per group
+            use crate::live_collections::keyed_stream::KeyedStream;
+            fn keyed_gap_free<'a, K, V, L: Location<'a>>(
+                _: &KeyedStream<K, V, L, Unbounded, GapFree>,
+            ) {
+            }
+            fn keyed_total<'a, K, V, L: Location<'a>>(
+                _: &KeyedStream<K, V, L, Unbounded, TotalOrder>,
+            ) {
+            }
+            let keyed: KeyedStream<u32, u32, _, Unbounded, GapFree> = node
+                .embedded_input_gap_free::<(u32, u32)>("keyed")
+                .into_keyed()
+                .assume_gap_free(nondet!(/** test */));
+            keyed_gap_free(&keyed);
+            keyed_gap_free(&keyed.clone().map(q!(|v| v + 1)));
+            keyed_gap_free(&keyed.clone().enumerate().map(q!(|(i, _)| i as u32)));
+            keyed_gap_free(&keyed.clone().inspect(q!(|_| {})));
+            keyed_gap_free(&keyed.clone().limit(q!(3)));
+            keyed_total(&keyed.clone().filter(q!(|v| *v > 0)));
+            keyed_total(&keyed.clone().filter_map(q!(|v| Some(v))));
+            keyed_total(&keyed.clone().flat_map_ordered(q!(|v| [v])));
+            keyed_total(&keyed.weaken_ordering::<TotalOrder>());
+
+            // a stream built with `into_keyed` has only partial groups, so it is not GapFree
+            keyed_total(&input.clone().map(q!(|x| (x, x))).into_keyed());
+
+            flow.finalize();
+        }
+    }
 
     #[cfg(feature = "deploy")]
     struct P1 {}
@@ -4154,8 +4921,8 @@ mod tests {
         let mut flow = FlowBuilder::new();
         let node = flow.process::<()>();
 
-        let (in_send, input) = node.sim_input();
-        let (_in_send2, input2) = node.sim_input();
+        let (in_send, input) = node.sim_input::<i32, TotalOrder, _>();
+        let (_in_send2, input2) = node.sim_input::<i32, TotalOrder, _>();
 
         let out_recv = input
             .merge_ordered(input2, nondet!(/** test */))
@@ -4293,9 +5060,9 @@ mod tests {
         let (input_b_port, input_b) = node.source_external_bincode(&external);
 
         let out = input_a
-            .assume_ordering(nondet!(/** test */))
+            .assume_ordering::<TotalOrder>(nondet!(/** test */))
             .merge_ordered(
-                input_b.assume_ordering(nondet!(/** test */)),
+                input_b.assume_ordering::<TotalOrder>(nondet!(/** test */)),
                 nondet!(/** test */),
             )
             .send_bincode_external(&external);

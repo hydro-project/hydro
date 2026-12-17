@@ -160,7 +160,7 @@ impl DfirBuilder for SimBuilder {
                     debug_assert!(in_location.is_top_level());
 
                     let order_ty: syn::Type = match order {
-                        StreamOrder::TotalOrder => {
+                        StreamOrder::TotalOrder | StreamOrder::GapFree => {
                             parse_quote! { #root::live_collections::stream::TotalOrder }
                         }
                         StreamOrder::NoOrder => {
@@ -224,7 +224,7 @@ impl DfirBuilder for SimBuilder {
                     debug_assert!(in_location.is_top_level());
 
                     let order_ty: syn::Type = match value_order {
-                        StreamOrder::TotalOrder => {
+                        StreamOrder::TotalOrder | StreamOrder::GapFree => {
                             parse_quote! { #root::live_collections::stream::TotalOrder }
                         }
                         StreamOrder::NoOrder => {
@@ -558,7 +558,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::Stream {
-                        order: StreamOrder::TotalOrder,
+                        order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         retry: StreamRetry::ExactlyOnce,
                         ..
                     },
@@ -631,7 +631,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::KeyedStream {
-                        value_order: StreamOrder::TotalOrder,
+                        value_order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         value_retry: StreamRetry::ExactlyOnce,
                         ..
                     },
@@ -705,7 +705,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::Stream {
-                        order: StreamOrder::TotalOrder,
+                        order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         retry: StreamRetry::ExactlyOnce,
                         ..
                     },
@@ -791,7 +791,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::Stream {
-                        order: StreamOrder::TotalOrder,
+                        order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         retry: StreamRetry::ExactlyOnce,
                         ..
                     },
@@ -850,7 +850,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::KeyedStream {
-                        value_order: StreamOrder::TotalOrder,
+                        value_order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         value_retry: StreamRetry::ExactlyOnce,
                         ..
                     },
@@ -909,7 +909,7 @@ impl DfirBuilder for SimBuilder {
                         ..
                     },
                     CollectionKind::Stream {
-                        order: StreamOrder::TotalOrder,
+                        order: StreamOrder::TotalOrder | StreamOrder::GapFree,
                         retry: StreamRetry::ExactlyOnce,
                         ..
                     },

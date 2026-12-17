@@ -462,7 +462,7 @@ fn add_order_property(
     use crate::compile::ir::StreamOrder;
 
     match order {
-        StreamOrder::TotalOrder => {
+        StreamOrder::TotalOrder | StreamOrder::GapFree => {
             properties.insert(HydroEdgeProp::TotalOrder);
         }
         StreamOrder::NoOrder => {

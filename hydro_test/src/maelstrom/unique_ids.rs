@@ -2,6 +2,7 @@
 //!
 //! See <https://fly.io/dist-sys/2/>
 
+use hydro_lang::live_collections::stream::TotalOrder;
 use hydro_lang::location::cluster::CLUSTER_SELF_ID;
 use hydro_lang::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -17,7 +18,7 @@ pub fn unique_id_server<'a, C: 'a>(
 ) -> KeyedStream<String, serde_json::Value, Cluster<'a, C>> {
     input
         .entries()
-        .assume_ordering(nondet_ids)
+        .assume_ordering::<TotalOrder>(nondet_ids)
         .enumerate()
         .map(q!(move |(idx, (sender, msg))| {
             let self_id = &CLUSTER_SELF_ID;

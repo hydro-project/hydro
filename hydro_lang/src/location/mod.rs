@@ -41,7 +41,7 @@ use crate::live_collections::boundedness::{Bounded, Unbounded};
 use crate::live_collections::keyed_stream::KeyedStream;
 use crate::live_collections::singleton::Singleton;
 use crate::live_collections::stream::{
-    ExactlyOnce, NoOrder, Ordering, Retries, Stream, TotalOrder,
+    ExactlyOnce, GapFree, NoOrder, Ordering, Retries, Stream, TotalOrder, WeakerOrderingThan,
 };
 #[cfg(stageleft_runtime)]
 use crate::location::dynamic::DynLocation;
@@ -50,6 +50,8 @@ use crate::location::external_process::{
     ExternalBincodeBidi, ExternalBincodeSink, ExternalBytesPort, Many, NotMany,
 };
 use crate::nondet::NonDet;
+#[cfg(feature = "sim")]
+use crate::nondet::nondet;
 use crate::properties::manual_proof;
 #[cfg(feature = "sim")]
 use crate::sim::SimSender;
@@ -517,7 +519,13 @@ pub trait Location<'a>: DynLocation {
         Self: TopLevel<'a> + Sized,
     {
         let target_consistency = self.drop_consistency();
-        Stream::new(
+        Stream::<
+            (TaglessMemberId, MembershipEvent),
+            Self::DropConsistency,
+            Unbounded,
+            TotalOrder,
+            ExactlyOnce,
+        >::new(
             target_consistency.clone(),
             HydroNode::Source {
                 source: HydroSource::ClusterMembers(cluster.id(), ClusterMembersState::Uninit),
@@ -567,7 +575,7 @@ pub trait Location<'a>: DynLocation {
     ///
     /// For bidirectional communication, see [`Location::bind_single_client_bincode`].
     #[expect(clippy::type_complexity, reason = "stream markers")]
-    fn source_external_bincode<L, T, O: Ordering, R: Retries>(
+    fn source_external_bincode<L, T, O: Ordering + WeakerOrderingThan<TotalOrder>, R: Retries>(
         &self,
         from: &External<L>,
     ) -> (
@@ -613,9 +621,15 @@ pub trait Location<'a>: DynLocation {
             _phantom: PhantomData,
         };
 
-        let (external, stream) = self.source_external_bincode(&external_location);
+        let (external, stream) =
+            self.source_external_bincode::<_, T, TotalOrder, R>(&external_location);
 
-        (SimSender(external.port_id, PhantomData), stream)
+        // Test inputs may claim any ordering guarantee, including `GapFree`: the test driver is
+        // responsible for sending a complete sequence in that case.
+        (
+            SimSender(external.port_id, PhantomData),
+            stream.assume_ordering_trusted::<O>(nondet!(/** simulated input */)),
+        )
     }
 
     /// Creates an external input stream for embedded deployment mode.
@@ -642,6 +656,38 @@ pub trait Location<'a>: DynLocation {
                     Self,
                     Unbounded,
                     TotalOrder,
+                    ExactlyOnce,
+                >::collection_kind()),
+            },
+        )
+    }
+
+    /// Like [`Location::embedded_input`], but the caller promises that the supplied stream is
+    /// gap-free: it contains every element of the underlying sequence, with no element
+    /// skipped between any two consecutive elements.
+    ///
+    /// The returned stream has the [`GapFree`] ordering guarantee, which is preserved by
+    /// one-to-one operators such as `map` and dropped (to [`TotalOrder`]) by operators that
+    /// may skip elements, such as `filter`.
+    fn embedded_input_gap_free<T>(
+        &self,
+        name: impl Into<String>,
+    ) -> Stream<T, Self::DropConsistency, Unbounded, GapFree, ExactlyOnce>
+    where
+        Self: TopLevel<'a> + Sized,
+    {
+        let ident = syn::Ident::new(&name.into(), Span::call_site());
+
+        let target_location = self.drop_consistency();
+        Stream::new(
+            target_location.clone(),
+            HydroNode::Source {
+                source: HydroSource::Embedded(ident),
+                metadata: target_location.new_node_metadata(Stream::<
+                    T,
+                    Self,
+                    Unbounded,
+                    GapFree,
                     ExactlyOnce,
                 >::collection_kind()),
             },

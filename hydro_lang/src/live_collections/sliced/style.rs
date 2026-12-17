@@ -109,7 +109,13 @@ pub fn state_null<
 impl<'a, T, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
     Slicable<'a, L::DropConsistency> for Default<crate::live_collections::Stream<T, L, B, O, R>>
 {
-    type Slice = crate::live_collections::Stream<T, Tick<L::DropConsistency>, Bounded, O, R>;
+    type Slice = crate::live_collections::Stream<
+        T,
+        Tick<L::DropConsistency>,
+        Bounded,
+        <O as Ordering>::DropGapFree,
+        R,
+    >;
     type Backtrace = crate::compile::ir::backtrace::Backtrace;
 
     fn get_location(&self) -> L::DropConsistency {
@@ -158,8 +164,14 @@ impl<'a, K, V, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
     Slicable<'a, L::DropConsistency>
     for Default<crate::live_collections::KeyedStream<K, V, L, B, O, R>>
 {
-    type Slice =
-        crate::live_collections::KeyedStream<K, V, Tick<L::DropConsistency>, Bounded, O, R>;
+    type Slice = crate::live_collections::KeyedStream<
+        K,
+        V,
+        Tick<L::DropConsistency>,
+        Bounded,
+        <O as Ordering>::DropGapFree,
+        R,
+    >;
     type Backtrace = crate::compile::ir::backtrace::Backtrace;
 
     fn get_location(&self) -> L::DropConsistency {
@@ -213,7 +225,13 @@ impl<'a, T, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
     Slicable<'a, L::DropConsistency>
     for Atomic<crate::live_collections::Stream<T, crate::location::Atomic<L>, B, O, R>>
 {
-    type Slice = crate::live_collections::Stream<T, Tick<L::DropConsistency>, Bounded, O, R>;
+    type Slice = crate::live_collections::Stream<
+        T,
+        Tick<L::DropConsistency>,
+        Bounded,
+        <O as Ordering>::DropGapFree,
+        R,
+    >;
     type Backtrace = crate::compile::ir::backtrace::Backtrace;
     fn get_location(&self) -> L::DropConsistency {
         self.collection.location().tick.l.drop_consistency()
@@ -262,8 +280,14 @@ impl<'a, K, V, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
     Slicable<'a, L::DropConsistency>
     for Atomic<crate::live_collections::KeyedStream<K, V, crate::location::Atomic<L>, B, O, R>>
 {
-    type Slice =
-        crate::live_collections::KeyedStream<K, V, Tick<L::DropConsistency>, Bounded, O, R>;
+    type Slice = crate::live_collections::KeyedStream<
+        K,
+        V,
+        Tick<L::DropConsistency>,
+        Bounded,
+        <O as Ordering>::DropGapFree,
+        R,
+    >;
     type Backtrace = crate::compile::ir::backtrace::Backtrace;
     fn get_location(&self) -> L::DropConsistency {
         self.collection.location().tick.l.drop_consistency()

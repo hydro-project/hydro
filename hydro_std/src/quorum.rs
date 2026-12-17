@@ -17,16 +17,18 @@ pub fn collect_quorum_with_response<
     min: usize,
     max: usize,
 ) -> (
-    Stream<(K, V), L, Unbounded, Order>,
-    Stream<(K, E), L, Unbounded, Order>,
+    Stream<(K, V), L, Unbounded, <Order as Ordering>::DropGapFree>,
+    Stream<(K, E), L, Unbounded, <Order as Ordering>::DropGapFree>,
 ) {
+    // The outputs skip elements (only quorum members / errors), so `GapFree` cannot be preserved.
+    let responses = responses.weaken_ordering::<<Order as Ordering>::DropGapFree>();
     let quorums = sliced! {
         let new_inputs = use(responses.clone(), nondet!(
             /// We always persist values that have not reached quorum, so even
             /// with arbitrary batching we always produce deterministic quorum results.
         ));
 
-        let mut not_all = use::state_null::<Stream<_, _, Bounded, Order>>();
+        let mut not_all = use::state_null::<Stream<_, _, Bounded, <Order as Ordering>::DropGapFree>>();
         let mut min_but_not_max = use::state_null::<Stream<K, _, Bounded, NoOrder>>();
 
         let current_responses = not_all.chain(new_inputs);
@@ -94,15 +96,17 @@ pub fn collect_quorum<'a, L: Location<'a>, Order: Ordering, K: Clone + Eq + Hash
     max: usize,
 ) -> (
     Stream<K, L, Unbounded, NoOrder>,
-    Stream<(K, E), L, Unbounded, Order>,
+    Stream<(K, E), L, Unbounded, <Order as Ordering>::DropGapFree>,
 ) {
+    // The error output skips elements, so `GapFree` cannot be preserved.
+    let responses = responses.weaken_ordering::<<Order as Ordering>::DropGapFree>();
     let just_reached_quorum = sliced! {
         let new_inputs = use(responses.clone(), nondet!(
             /// We always persist values that have not reached quorum, so even
             /// with arbitrary batching we always produce deterministic quorum results.
         ));
 
-        let mut not_all = use::state_null::<Stream<_, _, Bounded, Order>>();
+        let mut not_all = use::state_null::<Stream<_, _, Bounded, <Order as Ordering>::DropGapFree>>();
         let mut min_but_not_max = use::state_null::<Stream<K, _, Bounded, NoOrder>>();
 
         let current_responses = not_all.chain(new_inputs);

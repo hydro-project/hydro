@@ -104,6 +104,28 @@ impl<'a, T, L, L2, B: Boundedness, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "DropConsistency type")]
+    ///
+    /// # `GapFree` behavior
+    /// Preserved with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, at the destination member.
+    ///
+    /// The key is the destination member, so each destination receives exactly one group, whole. The group arrives as a prefix of what was sent for that member, and the receiving stream is that group.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: KeyedStream<MemberId<()>, u32, _, Unbounded, GapFree> = p1
+    ///     .embedded_input_gap_free::<(MemberId<()>, u32)>("input")
+    ///     .into_keyed()
+    ///     .assume_gap_free(nondet!(/** doc example: every group is complete */));
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.demux(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn demux<N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -234,6 +256,28 @@ impl<'a, K, T, L, L2, B: Boundedness, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Preserved with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, in each group.
+    ///
+    /// The destination is part of the key, so each group is sent whole to a single member and arrives as a prefix of the group that was sent.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: KeyedStream<(MemberId<()>, u32), u32, _, Unbounded, GapFree> = p1
+    ///     .embedded_input_gap_free::<((MemberId<()>, u32), u32)>("input")
+    ///     .into_keyed()
+    ///     .assume_gap_free(nondet!(/** doc example: every group is complete */));
+    /// let out: KeyedStream<u32, u32, _, Unbounded, GapFree> = input.demux(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn demux<N: NetworkFor<(K, T)>>(
         self,
         to: &Cluster<'a, L2>,
@@ -398,6 +442,28 @@ impl<'a, T, L, L2, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// # }
     /// ```
     #[expect(clippy::type_complexity, reason = "MinOrder projection in return type")]
+    ///
+    /// # `GapFree` behavior
+    /// Preserved per sender with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, in each sender's group.
+    ///
+    /// Each (sender, destination) pair is one group that is sent whole. At the destination, the groups are keyed by sender, so nothing from different senders is interleaved.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: KeyedStream<MemberId<()>, u32, _, Unbounded, GapFree> = cluster
+    ///     .embedded_input_gap_free::<(MemberId<()>, u32)>("input")
+    ///     .into_keyed()
+    ///     .assume_gap_free(nondet!(/** doc example: every group is complete */));
+    /// let out: KeyedStream<MemberId<()>, u32, _, Unbounded, GapFree> = input.demux(&cluster, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn demux<N: NetworkFor<T>>(
         self,
         to: &Cluster<'a, L2>,
@@ -572,6 +638,28 @@ impl<'a, K, V, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     /// # }));
     /// # }
     /// ```
+    ///
+    /// # `GapFree` behavior
+    /// Preserved per sender with `TCP.fail_stop()`: `GapFree` in, `GapFree` out, in each group.
+    ///
+    /// Groups are renamed to `(sender, key)` and are never merged, so each output group is a prefix of exactly one sender's group.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder, NoOrder};
+    /// # use hydro_lang::location::MemberId;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// # let cluster = flow.cluster::<()>();
+    /// let input: KeyedStream<u32, u32, _, Unbounded, GapFree> = cluster
+    ///     .embedded_input_gap_free::<(u32, u32)>("input")
+    ///     .into_keyed()
+    ///     .assume_gap_free(nondet!(/** doc example: every group is complete */));
+    /// let out: KeyedStream<(MemberId<()>, u32), u32, _, Unbounded, GapFree> = input.send(&p1, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub fn send<L2, N: NetworkFor<(K, V)>>(
         self,
         to: &Process<'a, L2>,
@@ -627,6 +715,6 @@ impl<'a, K, V, L, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
 
         raw_stream
             .map(q!(|(sender, (k, v))| ((sender, k), v)))
-            .into_keyed()
+            .into_keyed_preserving_order()
     }
 }

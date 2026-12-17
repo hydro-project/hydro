@@ -7,7 +7,7 @@ use stageleft::properties::Property;
 use crate::live_collections::boundedness::Boundedness;
 use crate::live_collections::keyed_singleton::KeyedSingletonBound;
 use crate::live_collections::singleton::SingletonBound;
-use crate::live_collections::stream::{ExactlyOnce, Ordering, Retries, TotalOrder};
+use crate::live_collections::stream::{ExactlyOnce, GapFree, Ordering, Retries, TotalOrder};
 
 /// A trait for proof mechanisms that can validate commutativity.
 #[sealed::sealed]
@@ -216,6 +216,8 @@ impl<O> Property for MapFuncAlgebra<O> {
 pub trait ValidCommutativityFor<O: Ordering> {}
 #[sealed::sealed]
 impl ValidCommutativityFor<TotalOrder> for NotProved {}
+#[sealed::sealed]
+impl ValidCommutativityFor<GapFree> for NotProved {}
 #[sealed::sealed]
 impl<O: Ordering> ValidCommutativityFor<O> for Proved {}
 

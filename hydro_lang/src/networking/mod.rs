@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::live_collections::stream::networking::{deserialize_bincode, serialize_bincode};
-use crate::live_collections::stream::{NoOrder, TotalOrder};
+use crate::live_collections::stream::{GapFree, NoOrder, TotalOrder};
 use crate::nondet::NonDet;
 
 #[sealed::sealed]
@@ -61,7 +61,9 @@ pub trait TcpFailPolicy {
 pub enum FailStop {}
 #[sealed::sealed]
 impl TcpFailPolicy for FailStop {
-    type OrderingGuarantee = TotalOrder;
+    // Fail-stop delivers a prefix of the sent sequence, which still starts at the first element,
+    // so it preserves `GapFree`.
+    type OrderingGuarantee = GapFree;
 
     fn tcp_fault() -> TcpFault {
         TcpFault::FailStop
@@ -72,6 +74,7 @@ impl TcpFailPolicy for FailStop {
 pub enum Lossy {}
 #[sealed::sealed]
 impl TcpFailPolicy for Lossy {
+    // messages may be dropped, so gaps can appear
     type OrderingGuarantee = TotalOrder;
 
     fn tcp_fault() -> TcpFault {
@@ -195,6 +198,28 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     /// making progress, that channel will not experience a failure that would cause the test to
     /// block indefinitely. However, any *safety* issues caused by connection failures will still
     /// be caught, such as a race condition between a failed connection and some other message.
+    ///
+    /// # `GapFree` behavior
+    /// Preserves `GapFree`: the transport's ordering contribution is [`GapFree`], which is the
+    /// identity of `Min`, so a channel never weakens the stream that enters it.
+    ///
+    /// Fail-stop delivery stops at the first failure, so the receiver sees a **prefix** of the
+    /// sent sequence. A prefix of a complete sequence still starts at the first element and has
+    /// no holes. If you need the receiver to know that it saw the entire stream, add an explicit
+    /// end marker or sequence numbers, because a prefix is indistinguishable from a complete
+    /// stream that has not finished yet.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::GapFree;
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, GapFree> = input.send(&p2, TCP.fail_stop().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub const fn fail_stop(self) -> NetworkingConfig<Tcp<FailStop>, S> {
         NetworkingConfig {
             name: self.name,
@@ -210,6 +235,27 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     ///
     /// # Non-Determinism
     /// A lossy TCP channel will non-deterministically drop messages during execution.
+    ///
+    /// # `GapFree` behavior
+    /// Drops `GapFree` to `TotalOrder`: messages can be lost in the middle of the stream, so the
+    /// receiver can see holes. Delivered messages stay in order.
+    ///
+    /// To restore `GapFree` over this transport, detect holes with sequence numbers and retransmit
+    /// the missing range, then assert the result with `assume_gap_free`. The
+    /// `gap_free_reconnect` example in `hydro_test` shows one way to do this.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, TotalOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, TotalOrder> =
+    ///     input.send(&p2, TCP.lossy(nondet!(/** doc example */)).bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub const fn lossy(self, nondet: NonDet) -> NetworkingConfig<Tcp<Lossy>, S> {
         let _ = nondet;
         NetworkingConfig {
@@ -233,6 +279,23 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     /// [`.test_safety_only()`](crate::sim::flow::SimFlow::test_safety_only) to opt in,
     /// because the simulator models dropped messages as indefinitely delayed, which only
     /// tests safety properties (not liveness).
+    ///
+    /// # `GapFree` behavior
+    /// Drops to `NoOrder`: dropped messages are modeled as delayed forever, and the stream makes
+    /// no ordering promise at all.
+    ///
+    /// ```rust
+    /// # use hydro_lang::prelude::*;
+    /// # use hydro_lang::live_collections::stream::{GapFree, NoOrder};
+    /// # let mut flow = FlowBuilder::new();
+    /// # let p1 = flow.process::<()>();
+    /// # let p2 = flow.process::<()>();
+    /// let input: Stream<u32, _, Unbounded, GapFree> = p1.embedded_input_gap_free("input");
+    /// let out: Stream<u32, _, Unbounded, NoOrder> =
+    ///     input.send(&p2, TCP.lossy_delayed_forever().bincode());
+    /// # drop(out);
+    /// # flow.finalize();
+    /// ```
     pub const fn lossy_delayed_forever(self) -> NetworkingConfig<Tcp<LossyDelayedForever>, S> {
         NetworkingConfig {
             name: self.name,

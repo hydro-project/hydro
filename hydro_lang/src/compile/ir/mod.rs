@@ -2114,6 +2114,18 @@ pub enum BoundKind {
 pub enum StreamOrder {
     NoOrder,
     TotalOrder,
+    GapFree,
+}
+
+impl StreamOrder {
+    /// Position in the guarantee lattice, where a higher rank is a stronger guarantee.
+    pub fn rank(&self) -> u8 {
+        match self {
+            StreamOrder::NoOrder => 0,
+            StreamOrder::TotalOrder => 1,
+            StreamOrder::GapFree => 2,
+        }
+    }
 }
 
 #[derive(serde::Serialize, Clone, PartialEq, Eq, Debug)]

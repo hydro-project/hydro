@@ -19,7 +19,8 @@ pub trait BatchAtomic<'a> {
 impl<'a, L: Location<'a>, T, O: Ordering, R: Retries> BatchAtomic<'a>
     for super::Stream<T, Atomic<L>, Unbounded, O, R>
 {
-    type Batched = super::Stream<T, Tick<L::DropConsistency>, Bounded, O, R>;
+    type Batched =
+        super::Stream<T, Tick<L::DropConsistency>, Bounded, <O as Ordering>::DropGapFree, R>;
 
     fn batched_atomic(self) -> Self::Batched {
         let tick = self.location.tick.clone();

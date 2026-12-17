@@ -78,7 +78,7 @@ fn generate_embedded() {
             &cluster,
             process.embedded_input("input"),
         )
-        .assume_ordering(nondet!(/** test */))
+        .assume_ordering::<hydro_lang::live_collections::stream::TotalOrder>(nondet!(/** test */))
         .embedded_output("output");
 
         let code = flow
@@ -99,7 +99,9 @@ fn generate_embedded() {
         let cluster = flow.cluster::<hydro_test::embedded::m2o_send::Src>();
         let process = flow.process::<hydro_test::embedded::m2o_send::Dst>();
         hydro_test::embedded::m2o_send::m2o_send(&process, cluster.embedded_input("input"))
-            .assume_ordering(nondet!(/** test */))
+            .assume_ordering::<hydro_lang::live_collections::stream::TotalOrder>(
+                nondet!(/** test */),
+            )
             .embedded_output("output");
 
         let code = flow
@@ -120,7 +122,9 @@ fn generate_embedded() {
         let src = flow.cluster::<hydro_test::embedded::m2m_broadcast::Src>();
         let dst = flow.cluster::<hydro_test::embedded::m2m_broadcast::Dst>();
         hydro_test::embedded::m2m_broadcast::m2m_broadcast(&dst, src.embedded_input("input"))
-            .assume_ordering(nondet!(/** test */))
+            .assume_ordering::<hydro_lang::live_collections::stream::TotalOrder>(
+                nondet!(/** test */),
+            )
             .embedded_output("output");
 
         let code = flow

@@ -7,6 +7,7 @@ use hydro_lang::prelude::*;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub mod catchup;
 mod sequence_payloads;
 
 pub struct Replica {}

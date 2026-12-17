@@ -619,7 +619,7 @@ mod tests {
         let atomic_keyed_input = input.into_keyed().atomic();
         let accumulated_inputs = atomic_keyed_input
             .clone()
-            .assume_ordering(nondet!(/** Test */))
+            .assume_ordering::<crate::live_collections::stream::TotalOrder>(nondet!(/** Test */))
             .fold(
                 q!(|| 0),
                 q!(|curr, new| {
