@@ -111,7 +111,7 @@ fn benchmark_timely(c: &mut Criterion) {
 }
 
 fn benchmark_hydroflow_compiled(c: &mut Criterion) {
-    use dfir_rs::sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
+    use sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
 
     c.bench_function("identity/dfir_rs/compiled", |b| {
         b.to_async(

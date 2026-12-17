@@ -136,9 +136,11 @@ set -x
 ./template/generate_prompts.py
 cargo +nightly fmt --all
 
-cargo clippy $TARGETS --keep-going --all-targets --no-default-features -- -D warnings
-cargo clippy $TARGETS --keep-going --all-targets --all-features -- -D warnings
-cargo clippy $TARGETS --keep-going --all-targets $FEATURES -- -D warnings
+# `-D warnings` only reaches rustc/clippy. Cargo's own manifest lints (`cargo::unused_dependencies`,
+# etc.) are emitted by cargo itself and need `build.warnings = "deny"` to fail the build.
+CARGO_BUILD_WARNINGS=deny cargo clippy $TARGETS --keep-going --all-targets --no-default-features -- -D warnings
+CARGO_BUILD_WARNINGS=deny cargo clippy $TARGETS --keep-going --all-targets --all-features -- -D warnings
+CARGO_BUILD_WARNINGS=deny cargo clippy $TARGETS --keep-going --all-targets $FEATURES -- -D warnings
 
 [ "$TEST_ALL" = false ] || cargo check --all-targets --no-default-features
 

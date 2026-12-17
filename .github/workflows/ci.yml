@@ -64,6 +64,11 @@ jobs:
           - os: ${{ (((github.event_name != 'pull_request') || (github.event_name == 'pull_request' && (contains(github.event.pull_request.title, '[ci-full]') || contains(github.event.pull_request.body, '[ci-full]')))) && 'nothing') || 'windows-latest' }}
           - os: ${{ (((github.event_name != 'pull_request') || (github.event_name == 'pull_request' && (contains(github.event.pull_request.title, '[ci-full]') || contains(github.event.pull_request.body, '[ci-full]')))) && 'nothing') || 'macos-latest' }}
 
+    env:
+      # `-D warnings` only reaches rustc/clippy. Cargo's own manifest lints (`cargo::unused_dependencies`,
+      # etc.) are emitted by cargo itself and need `build.warnings = "deny"` to fail the build.
+      CARGO_BUILD_WARNINGS: deny
+
     steps:
       - name: Checkout sources
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

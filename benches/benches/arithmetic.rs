@@ -94,7 +94,7 @@ fn benchmark_iter_collect(c: &mut Criterion) {
 }
 
 fn benchmark_hydroflow_compiled(c: &mut Criterion) {
-    use dfir_rs::sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
+    use sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
 
     c.bench_function("arithmetic/dfir_rs/compiled", |b| {
         b.to_async(
@@ -138,7 +138,7 @@ fn benchmark_hydroflow_compiled(c: &mut Criterion) {
 }
 
 fn benchmark_hydroflow_compiled_no_cheating(c: &mut Criterion) {
-    use dfir_rs::sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
+    use sinktools::{SinkBuild, SinkBuilder, ToSinkBuild};
 
     c.bench_function("arithmetic/dfir_rs/compiled_no_cheating", |b| {
         b.to_async(
