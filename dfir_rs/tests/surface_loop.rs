@@ -945,3 +945,26 @@ pub fn test_nested_loop_defer_tick() {
     let out: Vec<i32> = dfir_rs::util::collect_ready(&mut out_recv);
     assert_eq!(out, vec![1, 10, 100]);
 }
+
+/// A `Pull` operator (`union()`) outside a loop that feeds into the loop must keep its color.
+/// If the partitioner recolors it to `Push` when it sees the loop-crossing edge, the `tee()`
+/// upstream sees `(Push, Push)` and gets merged into the union's subgraph — a subgraph that then
+/// both fills and drains the same handoff, which fails to compile (`E0499`, handoff borrowed
+/// mutably twice).
+#[multiplatform_test(test, wasm, env_tracing)]
+pub fn test_loop_ingress_from_union_fed_by_tee() {
+    let (out_send, mut out_recv) = dfir_rs::util::unbounded_channel::<u32>();
+    let mut df = dfir_syntax! {
+        t = source_iter(1..=3u32) -> tee();
+        u = union();
+        loop {
+            u -> batch_eager() -> for_each(|x| out_send.send(x).unwrap());
+        };
+        t -> u;
+        t -> map(|x| x * 2) -> u;
+    };
+    df.run_available_sync();
+    let mut out: Vec<u32> = dfir_rs::util::collect_ready(&mut out_recv);
+    out.sort();
+    assert_eq!(out, vec![1, 2, 2, 3, 4, 6]);
+}

@@ -73,3 +73,62 @@ fn defer_tick_edge_still_splits() {
     assert_eq!(1, handoffs);
     assert_eq!(2, subgraphs);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Counterexamples for the "fall-through" simplification (coloring inside the fixpoint loop).
+// ---------------------------------------------------------------------------------------------
+
+/// Same graph as [`linear_chain_between_handoffs_is_one_subgraph`], but the chain's inner edge
+/// is *declared first*, so it is visited before either boundary edge on every pass. Coloring at
+/// a boundary does not set `progress`, so if the first pass colors but merges nothing, the
+/// fixpoint stops before the newly-colored chain is ever revisited.
+#[test]
+fn linear_chain_between_handoffs_edge_order_inner_first() {
+    let (handoffs, subgraphs) = partition_counts(syn::parse_quote! {
+        mid = map(|x| x + 1) -> filter_map(Some);
+        source_iter(1..=3u32) -> handoff() -> mid;
+        mid -> handoff() -> for_each(|x| println!("{x}"));
+    });
+    assert_eq!(2, handoffs);
+    assert_eq!(3, subgraphs);
+}
+
+/// Same as [`linear_chain_between_loop_boundaries_is_one_subgraph`] but with the chain's inner
+/// edges declared before the loop-crossing edges, and nothing else in the graph that can merge
+/// on the first pass.
+#[test]
+fn linear_chain_between_loop_boundaries_edge_order_inner_first() {
+    let (handoffs, subgraphs) = partition_counts(syn::parse_quote! {
+        inp = source_iter(1..=3u32);
+        loop {
+            mid = batch_eager() -> map(|x| x + 1) -> filter_map(Some);
+            inp -> mid;
+            mid -> out;
+        };
+        out = all_iterations() -> handoff() -> for_each(|x| println!("{x}"));
+    });
+    // Loop entry, loop exit, explicit handoff.
+    assert_eq!(3, handoffs);
+    // `source_iter` | `batch_eager -> map -> filter_map` | `all_iterations` | `for_each`.
+    assert_eq!(4, subgraphs);
+}
+
+/// The cross-loop branch unconditionally overwrites `src` to `Push`. If `src` is a multi-input
+/// (`Pull`) operator like `union()`, a `Push` predecessor (`tee()`) then sees `(Push, Push)` and
+/// merges into the same subgraph as the union: a push op feeding a pull op inside one subgraph.
+#[test]
+fn cross_loop_edge_must_not_recolor_pull_union_to_push() {
+    let (handoffs, subgraphs) = partition_counts(syn::parse_quote! {
+        t = source_iter(1..=3u32) -> tee();
+        u = union();
+        loop {
+            u -> batch_eager() -> for_each(|x| println!("{x}"));
+        };
+        t -> u;
+        t -> map(|x| x * 2) -> u;
+    });
+    // `tee -> union` (push-to-pull), `map -> union` (push-to-pull), loop entry.
+    assert_eq!(3, handoffs);
+    // `source_iter -> tee -> map` | `union` | `batch_eager -> for_each`.
+    assert_eq!(3, subgraphs);
+}
