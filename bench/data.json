@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1797503926986,
+  "lastUpdate": 1797588849209,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -331644,6 +331644,232 @@
           {
             "name": "embedded/stream_client/tick_ack/embedded",
             "value": 60,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel",
+            "email": "mingwei.samuel@gmail.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "d657e81e388c224ec621b7581e06ad7e05bdddac",
+          "message": "ci: clean up cargo::unused_dependencies and enforce other cargo:: lints (#3431)\n\n`-D warnings` after `--` only reaches rustc/clippy; cargo's own manifest\nlints\n(`cargo::unused_dependencies` etc.) are unaffected.\n`CARGO_BUILD_WARNINGS=deny`\n(`build.warnings`) makes cargo fail on any warning, enforcing them\nwithout\nhard-coding `deny` in Cargo.toml (so local test runs aren't blocked).\n\n- ci.yml: `CARGO_BUILD_WARNINGS: deny` as job-level env on `lint`.\n- precheck.bash: same, scoped to the three `cargo clippy` invocations.\n- Remove flagged unused deps: `async-trait` (hydro_deploy_integration);\n  `dfir_rs`, `web-sys`, `futures`, `tokio` (website_playground).\n- dfir_rs re-exports: `pub use crate;` counts as a use and masks dead\ndeps, so\naudited them. Keep only (a) crates whose types appear in the public API\n(`bincode`, `serde`, `bytes`, `futures`, `slotmap`, `lang`, `itertools`,\n...),\nnow documented rather than `#[doc(hidden)]`, and (b) hidden codegen-only\npaths. Drop `tracing`, `web_time`, `variadics`, `var_type`, and\n`sinktools`\n  (benches now depend on it directly; dep removed from dfir_rs).\n- build_docs.bash: `surface_ops_gen.md` was generated as a side effect\nof\n`dfir_macro/build.rs` being pulled in via the playground's unused\n`dfir_rs`\ndep. Now generated explicitly with `cargo check -p dfir_macro` + `test\n-f`.\n\nVerified: all three clippy variants pass with the env var; re-adding an\nunused\ndep fails with `warnings are denied by build.warnings configuration`.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-17T23:54:42Z",
+          "url": "https://github.com/hydro-project/hydro/commit/d657e81e388c224ec621b7581e06ad7e05bdddac"
+        },
+        "date": 1797588849150,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 545548,
+            "range": "± 6957",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 6000832,
+            "range": "± 33922",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 6001881,
+            "range": "± 30686",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 6359,
+            "range": "± 331",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 4940528,
+            "range": "± 63055",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 538835,
+            "range": "± 12326",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 563315,
+            "range": "± 13852",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 51595403,
+            "range": "± 1896144",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 5455369,
+            "range": "± 87164",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 19573180,
+            "range": "± 258907",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 5999465,
+            "range": "± 43467",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 5729906,
+            "range": "± 67971",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 38359355,
+            "range": "± 1181525",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 5636,
+            "range": "± 32",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 17335,
+            "range": "± 173",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 5624,
+            "range": "± 24",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 5627,
+            "range": "± 22",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 322317,
+            "range": "± 1735",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 42410,
+            "range": "± 423",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 32567,
+            "range": "± 502",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 14112,
+            "range": "± 346",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 8283,
+            "range": "± 33",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1448,
+            "range": "± 36",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 60917,
+            "range": "± 935",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 67097,
+            "range": "± 340",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 5370,
+            "range": "± 204",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 10147,
+            "range": "± 144",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 14645,
+            "range": "± 146",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 4308,
+            "range": "± 77",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 310680,
+            "range": "± 13344.87",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1341536,
+            "range": "± 1211.61",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 66,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 47,
+            "range": "± 1",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 53,
             "range": "± 0",
             "unit": "ns/iter"
           }
