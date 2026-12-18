@@ -132,3 +132,34 @@ fn cross_loop_edge_must_not_recolor_pull_union_to_push() {
     // `source_iter -> tee -> map` | `union` | `batch_eager -> for_each`.
     assert_eq!(3, subgraphs);
 }
+
+/// A pure cycle of linear operators has no source, sink, handoff, or loop boundary anywhere, so
+/// nothing can seed a color; only the `defer_tick()` barrier edge can.
+#[test]
+fn pure_linear_cycle_colors() {
+    let (handoffs, subgraphs) = partition_counts(syn::parse_quote! {
+        x = map(|x: u32| x + 1) -> map(|x| x * 2) -> defer_tick() -> x;
+    });
+    // `defer_tick()` cannot join the subgraph of its input (barrier enemy pair), so the best
+    // partition is `{map, map}` | `{defer_tick}` with two handoffs.
+    assert_eq!(2, handoffs);
+    assert_eq!(2, subgraphs);
+}
+
+/// An isolated `(0, 0)` operator can never be colored; it must be rejected with a diagnostic
+/// before the coloring fixpoint rather than tripping the "all nodes colored" assertion.
+#[test]
+fn isolated_node_is_a_diagnostic() {
+    let flat_graph = FlatGraphBuilder::from_dfir(syn::parse_quote! {
+        null();
+    })
+    .build()
+    .expect("should build without errors")
+    .flat_graph;
+    let err = partition_graph(flat_graph).expect_err("isolated node should fail to partition");
+    assert!(
+        format!("{}", err.diagnostic).contains("Degenerate subgraph detected"),
+        "unexpected diagnostic: {}",
+        err.diagnostic
+    );
+}
