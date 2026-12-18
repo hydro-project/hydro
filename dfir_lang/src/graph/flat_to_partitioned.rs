@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use itertools::Itertools;
+use slotmap::sparse_secondary::Entry;
 use slotmap::{SecondaryMap, SparseSecondaryMap};
 
 use super::meta_graph::DfirGraph;
@@ -72,10 +73,8 @@ fn find_subgraph_unionfind(
     edge_barrier_pairs: &[(GraphNodeId, GraphNodeId)],
     access_group_pairs: &[(GraphNodeId, GraphNodeId)],
 ) -> Result<(SubgraphMerge<GraphNodeId>, BTreeSet<GraphEdgeId>), Diagnostic> {
-    // Modality (color) of nodes, push or pull.
-    // TODO(mingwei)? This does NOT consider `DelayType` barriers (which generally imply `Pull`),
-    // which makes it inconsistant with the final output in `as_code()`. But this doesn't create
-    // any bugs since we exclude `DelayType` edges from joining subgraphs anyway.
+    // Modality (color) of nodes, push or pull. Starts with only the non-linear nodes; linear
+    // (unary-in, unary-out) nodes are colored by the fixpoint loop below.
     let mut node_color = partitioned_graph
         .node_ids()
         .filter_map(|node_id| {
@@ -166,6 +165,20 @@ fn find_subgraph_unionfind(
                 .map(move |src| (src, dst))
         }));
 
+    // Reject isolated `(0, 0)` nodes. Like the cycle check below, this rejects a shape the
+    // coloring fixpoint cannot handle (see POSTCONDITION below) with a proper diagnostic.
+    for (node_id, node) in partitioned_graph.nodes() {
+        if 0 == partitioned_graph.node_degree_in(node_id)
+            && 0 == partitioned_graph.node_degree_out(node_id)
+        {
+            return Err(Diagnostic::spanned(
+                node.span(),
+                Level::Error,
+                "Degenerate subgraph detected, is there a disconnected `null()` or other degenerate pipeline somewhere?",
+            ));
+        }
+    }
+
     let mut subgraph_unionfind = SubgraphMerge::<GraphNodeId>::new(
         partitioned_graph.node_ids(),
         |node_id| all_preds.get(node_id).into_iter().flatten().copied(),
@@ -202,41 +215,68 @@ fn find_subgraph_unionfind(
     // But instead we just run through the edges in a loop until no more
     // progress is made. Could have some sort of O(N^2) pathological worst
     // case.
+    //
+    // PRECONDITION: `node_color` has every non-linear node (`node_color()`), and `handoff_edges`
+    // has every edge, so every edge is visited at least once.
+    //
+    // POSTCONDITION: every node is colored. `can_connect_colorize` colors the `None` side of any
+    // `(Some, None)` / `(None, Some)` pair and both sides of any boundary (loop/barrier) edge,
+    // and only connects when both sides are colored. So an edge is removed only once both ends
+    // are colored, and at fixpoint each remaining edge has either both or neither end colored.
+    // An uncolored node thus implies a whole weakly-connected component of uncolored nodes with
+    // no boundary edge: either an isolated `(0, 0)` node or a barrier-free cycle of linear
+    // `(1, 1)` nodes, both of which were rejected with diagnostics above.
     let mut progress = true;
     while progress {
         progress = false;
-        // TODO(mingwei): Could this iterate `handoff_edges` instead? (Modulo ownership). Then no case (1) below.
-        for (edge_id, (src, dst)) in partitioned_graph.edges().collect::<Vec<_>>() {
-            // Ignore existing handoffs, remove `edge_id` from `handoff_edges`.
-            if matches!(partitioned_graph.node(src), GraphNode::Handoff { .. })
-                || matches!(partitioned_graph.node(dst), GraphNode::Handoff { .. })
-            {
-                handoff_edges.remove(&edge_id);
-                continue;
-            }
+
+        handoff_edges.retain(|&edge_id| {
+            let (src, dst) = partitioned_graph.edge(edge_id);
 
             // Ignore (1) already added edges as well as (2) new self-cycles. (Unless reference edge).
             if subgraph_unionfind.same_set(src, dst) {
                 // Note that the _edge_ `edge_id` might not be in the subgraph even when both `src` and `dst` are. This prevents case 2.
                 // Handoffs will be inserted later for this self-loop.
-                continue;
+                return true;
             }
 
-            // Do not connect across loop contexts.
-            if partitioned_graph.node_loop(src) != partitioned_graph.node_loop(dst) {
-                continue;
-            }
-
-            if can_connect_colorize(&mut node_color, src, dst) {
-                // At this point we have selected this edge and its src & dst to be
-                // within a single subgraph.
-                let ok = subgraph_unionfind.try_merge(src, dst);
-                if ok {
-                    assert!(handoff_edges.remove(&edge_id));
+            let (can_connect, src_color, dst_color) = can_connect_colorize(
+                node_color.get(src).copied(),
+                node_color.get(dst).copied(),
+                partitioned_graph.node_loop(src) != partitioned_graph.node_loop(dst)
+                    || tick_edges.contains_key(edge_id),
+            );
+            // Update new colors/progress.
+            for (node_id, color) in [(src, src_color), (dst, dst_color)] {
+                if let Some(color) = color
+                    && let Entry::Vacant(vacant) =
+                        node_color.entry(node_id).expect("bug: removed node")
+                {
+                    vacant.insert(color);
                     progress = true;
                 }
             }
-        }
+
+            // Cannot connect (yet), keep as a handoff edge.
+            if !can_connect {
+                return true;
+            }
+            // Conflict (barrier, reference, or would create a cycle), keep as a handoff edge.
+            if !subgraph_unionfind.try_merge(src, dst) {
+                return true;
+            }
+            // Merged `src` and `dst` into a single subgraph, no handoff needed.
+            progress = true;
+            false
+        });
+    }
+
+    for node_id in partitioned_graph.node_ids() {
+        assert!(
+            node_color.contains_key(node_id),
+            "bug: node `{}` left uncolored after partitioning fixpoint",
+            partitioned_graph.node(node_id).to_pretty_string(),
+        );
     }
 
     Ok((subgraph_unionfind, handoff_edges))
@@ -401,59 +441,56 @@ fn make_loops_contiguous(
 /// `None` indicates an op could be pull or push i.e. unary-in & unary-out.
 /// So in that case we color `src` or `dst` based on its newfound neighbor (the other one).
 ///
-/// Returns if `src` and `dst` can be in the same subgraph.
+/// `is_boundary` is true for edges which always become handoffs regardless of coloring: edges
+/// crossing loop contexts and `DelayType` barrier edges. Such edges color both sides.
+///
+/// Returns `(can_connect, src_color, dst_color)`:
+/// - `can_connect` - if `src` and `dst` can be in the same subgraph.
+/// - `src_color` - a new color for `src`, or `None` to leave as-is.
+/// - `dst_color` - a new color for `dst`, or `None` to leave as-is.
 fn can_connect_colorize(
-    node_color: &mut SparseSecondaryMap<GraphNodeId, Color>,
-    src: GraphNodeId,
-    dst: GraphNodeId,
-) -> bool {
+    src_color: Option<Color>,
+    dst_color: Option<Color>,
+    is_boundary: bool,
+) -> (bool, Option<Color>, Option<Color>) {
     // Pull -> Pull
     // Push -> Push
     // Pull -> [Computation] -> Push
-    // Push -> [Handoff] -> Pull
-    let can_connect = match (node_color.get(src), node_color.get(dst)) {
+    // Push -> [Handoff/Loop Boundary/Barrier] -> Pull
+    if is_boundary {
+        return (false, Some(Color::Push), Some(Color::Pull));
+    }
+    let (can_connect, src_color, dst_color) = match (src_color, dst_color) {
         // Linear chain, can't connect because it may cause future conflicts.
         // But if it doesn't in the _future_ we can connect it (once either/both ends are determined).
-        (None, None) => false,
+        (None, None) => (false, None, None),
 
-        // Infer left side.
-        (None, Some(Color::Pull | Color::Comp)) => {
-            node_color.insert(src, Color::Pull);
-            true
-        }
-        (None, Some(Color::Push | Color::Hoff)) => {
-            node_color.insert(src, Color::Push);
-            true
-        }
+        // Infer src from dst.
+        (None, Some(Color::Pull | Color::Comp)) => (true, Some(Color::Pull), None),
+        (None, Some(Color::Push)) => (true, Some(Color::Push), None),
+        (None, Some(Color::Hoff)) => (false, Some(Color::Push), None), /* Handoffs are not part of subgraphs. */
 
-        // Infer right side.
-        (Some(Color::Pull | Color::Hoff), None) => {
-            node_color.insert(dst, Color::Pull);
-            true
-        }
-        (Some(Color::Comp | Color::Push), None) => {
-            node_color.insert(dst, Color::Push);
-            true
-        }
+        // Infer dst from src.
+        (Some(Color::Comp | Color::Push), None) => (true, None, Some(Color::Push)),
+        (Some(Color::Pull), None) => (true, None, Some(Color::Pull)),
+        (Some(Color::Hoff), None) => (false, None, Some(Color::Pull)), /* Handoffs are not part of subgraphs. */
 
         // Both sides already specified.
-        (Some(Color::Pull), Some(Color::Pull)) => true,
-        (Some(Color::Pull), Some(Color::Comp)) => true,
-        (Some(Color::Pull), Some(Color::Push)) => true,
-
-        (Some(Color::Comp), Some(Color::Pull)) => false,
-        (Some(Color::Comp), Some(Color::Comp)) => false,
-        (Some(Color::Comp), Some(Color::Push)) => true,
-
-        (Some(Color::Push), Some(Color::Pull)) => false,
-        (Some(Color::Push), Some(Color::Comp)) => false,
-        (Some(Color::Push), Some(Color::Push)) => true,
+        (Some(Color::Pull), Some(Color::Pull)) => (true, None, None),
+        (Some(Color::Pull), Some(Color::Comp)) => (true, None, None),
+        (Some(Color::Pull), Some(Color::Push)) => (true, None, None),
+        (Some(Color::Comp), Some(Color::Pull)) => (false, None, None),
+        (Some(Color::Comp), Some(Color::Comp)) => (false, None, None),
+        (Some(Color::Comp), Some(Color::Push)) => (true, None, None),
+        (Some(Color::Push), Some(Color::Pull)) => (false, None, None),
+        (Some(Color::Push), Some(Color::Comp)) => (false, None, None),
+        (Some(Color::Push), Some(Color::Push)) => (true, None, None),
 
         // Handoffs are not part of subgraphs.
-        (Some(Color::Hoff), Some(_)) => false,
-        (Some(_), Some(Color::Hoff)) => false,
+        (Some(Color::Hoff), Some(_)) => (false, None, None),
+        (Some(_), Some(Color::Hoff)) => (false, None, None),
     };
-    can_connect
+    (can_connect, src_color, dst_color)
 }
 
 /// Marks tick-boundary (`defer_tick` / `defer_tick_lazy`) handoffs with their delay type

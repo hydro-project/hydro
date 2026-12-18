@@ -19,6 +19,8 @@ mod di_mul_graph;
 mod eliminate_extra_unions_tees;
 mod flat_graph_builder;
 mod flat_to_partitioned;
+#[cfg(test)]
+mod flat_to_partitioned_tests;
 mod graph_write;
 mod meta_graph;
 mod meta_graph_debugging;

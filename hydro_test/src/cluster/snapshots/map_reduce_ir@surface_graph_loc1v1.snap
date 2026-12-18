@@ -1,5 +1,6 @@
 ---
 source: hydro_test/src/cluster/map_reduce.rs
+assertion_line: 70
 expression: ir.as_ref().unwrap().surface_syntax_string()
 ---
 _1v1 = source_iter (stageleft :: runtime_support :: type_hint :: < std :: vec :: Vec < & str > > ({ use crate :: __staged :: __deps :: * ; use crate :: __staged :: cluster :: map_reduce :: * ; crate :: __staged :: __stageleft_quote_src_cluster_map_reduce_rs_LINE_COL ! ([] [vec ! ["abc" , "abc" , "xyz" , "abc"]]) }));
@@ -31,7 +32,6 @@ _26v1 = handoff();
 _27v1 = handoff();
 _28v1 = handoff();
 _29v1 = handoff();
-_30v1 = handoff();
 
 _1v1 -> _2v1;
 _2v1 -> _3v1;
@@ -52,12 +52,11 @@ _15v1 -> _16v1;
 _18v1 -> _19v1;
 _19v1 -> _20v1;
 _20v1 -> _28v1;
-_21v1 -> _29v1;
-_22v1 -> _30v1;
+_21v1 -> _22v1;
+_22v1 -> _29v1;
 _23v1 -> _24v1;
 _25v1 -> _4v1;
 _26v1 -> _9v1;
 _27v1 -> _15v1;
 _28v1 -> _21v1;
-_29v1 -> _22v1;
-_30v1 -> _23v1;
+_29v1 -> _23v1;

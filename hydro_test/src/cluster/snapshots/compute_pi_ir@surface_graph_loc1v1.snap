@@ -1,5 +1,6 @@
 ---
 source: hydro_test/src/cluster/compute_pi.rs
+assertion_line: 77
 expression: ir.as_ref().unwrap().surface_syntax_string()
 ---
 _1v1 = spin ();
@@ -14,21 +15,15 @@ _9v1 = map (hydro_lang :: runtime_support :: stageleft :: runtime_support :: fn1
 _10v1 = dest_sink (DUMMY_SINK);
 _11v1 = handoff();
 _12v1 = handoff();
-_13v1 = handoff();
-_14v1 = handoff();
-_15v1 = handoff();
 
 _1v1 -> _2v1;
 _2v1 -> _3v1;
 _3v1 -> _11v1;
-_4v1 -> _12v1;
-_5v1 -> _13v1;
-_6v1 -> _14v1;
-_7v1 -> _15v1;
+_4v1 -> _5v1;
+_5v1 -> _6v1;
+_6v1 -> _7v1;
+_7v1 -> _12v1;
 _9v1 -> _10v1;
 _8v1 -> _9v1;
 _11v1 -> _4v1;
-_12v1 -> _5v1;
-_13v1 -> _6v1;
-_14v1 -> _7v1;
-_15v1 -> _8v1;
+_12v1 -> _8v1;
