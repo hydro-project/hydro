@@ -1,5 +1,5 @@
 {
-  "lastUpdate": 1797588849209,
+  "lastUpdate": 1797639189789,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -331870,6 +331870,234 @@
           {
             "name": "embedded/stream_client/tick_ack/embedded",
             "value": 53,
+            "range": "± 0",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "mingwei.samuel@gmail.com",
+            "name": "Mingwei Samuel",
+            "username": "MingweiSamuel"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ec789a7455a057ca33ae7bf83514f8c8cd5974ae",
+          "message": "fix(dfir_lang): properly color nodes at handoffs & boundaries so linear chains fuse (#3434)\n\n[ci-bench]\n\nThe DFIR colorization code never fully properly handled colorization of\nnodes next to handoffs and handoff boundaries. It used to be that all\nhandoffs were only inserted ex post facto which masked this issue, but\nonce we added singleton/optional/stream references, handoffs became\nexplicit and this issue became much larger. It also has always existed\nin some form due to the boundaries created by `defer_tick()`, as well as\nthose caused by loop boundaries.\n\nThis PR fixes the bugs. The colorization algorithm had become cluttered\nwith extra conditions due to the addition of handoffs for by-ref, and\nloops. This cleans things up, putting everything cleanly back into the\n`can_connect_colorize` helper, which now is a pure function. This is run\ngreedily over-and-over until all nodes are colored, enforced by a new\nassertion.\n\nAlso adds tests which would've caught this shape of bug.\n\n---------\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-18T23:11:51Z",
+          "tree_id": "8e50aa0638ca1a7929e079ead02c0b40328e439f",
+          "url": "https://github.com/hydro-project/hydro/commit/ec789a7455a057ca33ae7bf83514f8c8cd5974ae"
+        },
+        "date": 1797639189721,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 562095,
+            "range": "± 2540",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 3375054,
+            "range": "± 84196",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 3375492,
+            "range": "± 133024",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 6256,
+            "range": "± 474",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 3313915,
+            "range": "± 331012",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 480632,
+            "range": "± 28975",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 517506,
+            "range": "± 22135",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 52873864,
+            "range": "± 532896",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 2812727,
+            "range": "± 63978",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 15235281,
+            "range": "± 279017",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 3376175,
+            "range": "± 120144",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 2955336,
+            "range": "± 25626",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 37891597,
+            "range": "± 525198",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 6121,
+            "range": "± 414",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 17240,
+            "range": "± 97",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 6128,
+            "range": "± 44",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 6122,
+            "range": "± 42",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 377856,
+            "range": "± 1823",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 42857,
+            "range": "± 2040",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 32370,
+            "range": "± 273",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 27573,
+            "range": "± 1859",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 6141,
+            "range": "± 231",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1468,
+            "range": "± 56",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 67191,
+            "range": "± 3024",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 67924,
+            "range": "± 1730",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 5263,
+            "range": "± 155",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 12410,
+            "range": "± 107",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 14945,
+            "range": "± 121",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 4316,
+            "range": "± 107",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 346600,
+            "range": "± 1796.66",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1339174.4,
+            "range": "± 9094.68",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 60,
+            "range": "± 2",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 46,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 49,
             "range": "± 0",
             "unit": "ns/iter"
           }
