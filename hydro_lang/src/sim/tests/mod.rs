@@ -902,6 +902,49 @@ fn sim_fold_total_order_no_permutation() {
     );
 }
 
+/// The simulator lowering of a root-level `fold` must evaluate `init` exactly once: the
+/// initial value it exposes before any input and the state it then folds inputs into have to
+/// be the same value (#3326). Previously the initial value came from a `source_iter` with its
+/// own call of `init`, and the `scan` was seeded with a second call.
+///
+/// `init` needs to be observably non-deterministic for this to be detectable. A quoted closure
+/// cannot reach test-local state (it is compiled into the simulation dylib), so `init` leaks a
+/// one-byte allocation and returns its address, which differs on every call. If `init` ran
+/// twice, the exposed initial value would not be the final value minus the single input `1`.
+///
+/// Snapshot ingress is lazy, so as in `sim_fold_total_order_no_permutation` an auxiliary
+/// trigger stream drives the tick that reveals the snapshot.
+#[test]
+fn sim_root_fold_evaluates_init_once() {
+    let mut flow = FlowBuilder::new();
+    let node = flow.process::<()>();
+
+    let (trigger_send, trigger) = node.sim_input::<i32, TotalOrder, ExactlyOnce>();
+    let source = node.source_stream(q!(tokio_stream::iter(vec![1usize])));
+    let folded = source.fold(
+        q!(|| Box::into_raw(Box::new(0u8)).addr()),
+        q!(|acc, v| *acc += v),
+    );
+    let out_recv = sliced! {
+        let trigger = use::batch(trigger, nondet!(/** test */));
+        let snapshot = use::snapshot(folded, nondet!(/** test */));
+        trigger.cross_singleton(snapshot).map(q!(|(_, s)| s))
+    }
+    .sim_output();
+
+    flow.sim().exhaustive(async || {
+        trigger_send.send_many([1, 2]);
+
+        let observed: Vec<usize> = out_recv.collect().await;
+        assert!(!observed.is_empty(), "no snapshot was observed");
+        let last = *observed.last().unwrap();
+        assert!(
+            observed.iter().all(|v| *v == last || *v + 1 == last),
+            "snapshots {observed:?} do not come from one initial value"
+        );
+    });
+}
+
 #[test]
 fn sim_fold_keyed_no_order() {
     use crate::live_collections::stream::NoOrder;
