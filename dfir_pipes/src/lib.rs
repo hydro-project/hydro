@@ -85,6 +85,12 @@ impl Toggle for No {
     type And<T: Toggle> = No;
 }
 
+// Called by `<() as Context>::from_task` on every pull of every sync combinator inside an
+// async pipeline. `const` only matters at const call sites; this one is a runtime call, and
+// the `opt-level=1` build of the generated simulation dylib leaves it un-inlined because the
+// `NonNull::dangling()` precondition check makes the body look non-trivial. Forcing the inline
+// is worth ~7% on a long fuzz run.
+#[inline(always)]
 const fn mut_unit<'a>() -> &'a mut () {
     // SAFETY: `UNIT` is a zero-sized type (ZST), so its pointer cannot dangle.
     // https://doc.rust-lang.org/reference/behavior-considered-undefined.html#r-undefined.dangling.zero-size
