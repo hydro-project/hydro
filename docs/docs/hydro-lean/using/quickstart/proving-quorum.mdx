@@ -472,7 +472,7 @@ The depth of the complete state graph search is 1.
 Finished in 07s
 ```
 
-The first check needs no invariant at all, and neither check needs a proof: `Inv` is there only to show what a proof would rest on. The Lean proof, by contrast, is about 80 lines of ghost facts and tactics in the program plus 75 lines of lemmas in `QuorumBase.lean`. The results differ in scope. TLC's holds for the sizes it explored, of a model of the protocol. `vote_quorum.ensures` holds for every number of participants and requests, every voting rule and every batching, and it is about the program that `lake exe quorum` runs.
+The first check needs no invariant at all, and neither check needs a proof: `Inv` is there only to show what a proof would rest on. The Lean proof, by contrast, uses ghost facts and tactics in the program together with supporting lemmas in `QuorumBase.lean`. The results differ in scope. TLC's holds for the sizes it explored, of a model of the protocol. `vote_quorum.ensures` holds for every number of participants and requests, every voting rule and every batching, and it is about the program that `lake exe quorum` runs.
 
 | | TLA+ model | `vote_quorum` at `Values` |
 |---|---|---|
