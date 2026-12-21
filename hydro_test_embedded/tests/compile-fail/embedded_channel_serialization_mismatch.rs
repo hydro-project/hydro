@@ -9,11 +9,10 @@ use hydro_lang::networking::TCP;
 use hydro_test_embedded::echo_network::echo_sender;
 
 fn main() {
-    let _net_out = echo_sender::EmbeddedNetworkOut {
-        messages: EmbeddedNetworkOutputChannel::new(
-            |_: Bytes| {},
+    let _net_out: EmbeddedNetworkOutputChannel<echo_sender::outgoing::messages, Vec<Bytes>> =
+        EmbeddedNetworkOutputChannel::new(
+            Vec::new(),
             ChannelConfiguration::new(TCP.fail_stop()),
             Acknowledgements::new(),
-        ),
-    };
+        );
 }

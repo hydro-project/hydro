@@ -1,10 +1,10 @@
 error[E0277]: `hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages` relies on each element arriving exactly once, but the host does not promise it
-  --> tests/compile-fail/stable/embedded_channel_missing_exactly_once.rs:17:13
+  --> tests/compile-fail/stable/embedded_channel_missing_exactly_once.rs:16:13
    |
-14 |         messages: EmbeddedNetworkInputChannel::new(
-   |                   -------------------------------- required by a bound introduced by this call
+13 |         EmbeddedNetworkInputChannel::new(
+   |         -------------------------------- required by a bound introduced by this call
 ...
-17 |             Promises::new().total_order(manual_proof!(/** an in-memory list keeps its order */)),
+16 |             Promises::new().total_order(manual_proof!(/** an in-memory list keeps its order */)),
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ does not promise `ExactlyOnce`
    |
    = note: add `.exactly_once(manual_proof!(/** why nothing is delivered twice */))` to its `Promises`

@@ -28,7 +28,7 @@ use crate::properties::ManualProof;
 /// Each location's generated module has a marker type implementing this for each
 /// channel crossing it, named after its field: under `incoming` / `outgoing` for
 /// network channel ends, `inputs` for stream inputs, `membership` for membership streams, and
-/// `outputs` for outputs. Each field of the generated structs is an [`EmbeddedInputChannel`] (a stream
+/// `outputs` for outputs. Each field of the generated `EmbeddedIo` struct is an [`EmbeddedInputChannel`] (a stream
 /// input or membership stream), a [`EmbeddedNetworkInputChannel`] (a receiving end), a [`EmbeddedNetworkOutputChannel`] (a
 /// sending end), or an [`EmbeddedOutputChannel`] (an output) over its marker. The marker is inferred from
 /// the field. The markers of network channel ends also implement [`EmbeddedNetworkChannel`].
@@ -48,7 +48,7 @@ pub trait EmbeddedChannel {
 
 /// What a host promises about something it supplies, each guarantee promised separately with
 /// a [`manual_proof!`](crate::prelude::manual_proof) saying why it holds. An [`EmbeddedInputChannel`] or
-/// [`EmbeddedNetworkInputChannel`] is built from a stream and the `Promises` that meet its marker's
+/// [`EmbeddedNetworkInputChannel`] is built from a buffer and the `Promises` that meet its marker's
 /// guarantees.
 pub struct Promises<O, R> {
     _promised: PhantomData<fn() -> (O, R)>,
@@ -134,8 +134,8 @@ trait RetriesPromisedBy<Promised, End> {}
 impl<Promised: Retries, End> RetriesPromisedBy<Promised, End> for AtLeastOnce {}
 impl<End> RetriesPromisedBy<ExactlyOnce, End> for ExactlyOnce {}
 
-/// A channel flowing into an embedded dataflow, as the host provides it: a `Stream` for a stream
-/// input or a membership stream, for the channel `C` (its generated marker type, see
+/// A channel flowing into an embedded dataflow, as the host provides it: a buffer (a `Vec`) of
+/// the items of a stream input or a membership stream, which the dataflow drains every tick, for the channel `C` (its generated marker type, see
 /// [`EmbeddedChannel`]). The receiving end of a network channel is a [`EmbeddedNetworkInputChannel`] instead.
 ///
 /// An `EmbeddedInputChannel` exists only with promises that meet `C`'s guarantees:
@@ -148,7 +148,7 @@ pub struct EmbeddedInputChannel<C, S> {
 }
 
 impl<C: EmbeddedChannel, S> EmbeddedInputChannel<C, S> {
-    /// Wraps a host stream for channel `C`, with `promises` that must meet its guarantees.
+    /// Wraps a host buffer for channel `C`, with `promises` that must meet its guarantees.
     pub fn new<O, R>(inner: S, promises: Promises<O, R>) -> Self
     where
         C: SatisfiedBy<O, R>,
@@ -162,10 +162,25 @@ impl<C: EmbeddedChannel, S> EmbeddedInputChannel<C, S> {
 }
 
 impl<C, S> EmbeddedInputChannel<C, S> {
-    /// The host's stream. Used by generated code.
-    #[doc(hidden)]
+    /// Unwraps the buffer of items for the dataflow to drain.
     pub fn into_inner(self) -> S {
         self.inner
+    }
+}
+
+/// The buffer of items for the dataflow to drain, which the host reads and writes between ticks (through the
+/// dataflow's `Dfir::io_mut`).
+impl<C, S> std::ops::Deref for EmbeddedInputChannel<C, S> {
+    type Target = S;
+
+    fn deref(&self) -> &S {
+        &self.inner
+    }
+}
+
+impl<C, S> std::ops::DerefMut for EmbeddedInputChannel<C, S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.inner
     }
 }
 
@@ -239,9 +254,9 @@ trait AcknowledgesSerialization<Declared, End> {}
 
 impl<X, End> AcknowledgesSerialization<X, End> for X {}
 
-/// The sending end of a network channel, as the host provides it: an `FnMut` sink that hands
-/// each message to the host's transport, for the channel end `C` (its generated marker type,
-/// under `outgoing`).
+/// The sending end of a network channel, as the host provides it: a buffer (a `Vec`) that the
+/// dataflow appends its messages to every tick, and that the host hands to its transport between
+/// ticks, for the channel end `C` (its generated marker type, under `outgoing`).
 ///
 /// The host agrees to both inputs of the dataflow's send: [`EmbeddedNetworkOutputChannel::new`] takes the
 /// [`ChannelConfiguration`] the host acknowledges, which must match the channel's exactly, and the
@@ -254,7 +269,7 @@ pub struct EmbeddedNetworkOutputChannel<C, S> {
 }
 
 impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkOutputChannel<C, S> {
-    /// Wraps a host sink for the channel end `C`, with the acknowledgements of its
+    /// Wraps a host buffer for the channel end `C`, with the acknowledgements of its
     /// configuration (`channel`) and of the stream sent on it (`acknowledgements`).
     pub fn new<Tr, Ser, O, R>(
         inner: S,
@@ -273,16 +288,31 @@ impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkOutputChannel<C, S> {
 }
 
 impl<C, S> EmbeddedNetworkOutputChannel<C, S> {
-    /// The host's sink. Used by generated code.
-    #[doc(hidden)]
+    /// Unwraps the buffer of messages the dataflow has sent.
     pub fn into_inner(self) -> S {
         self.inner
     }
 }
 
-/// The receiving end of a network channel, as the host provides it: a `Stream` of the messages
-/// its transport delivers, for the channel end `C` (its generated marker type, under
-/// `incoming`).
+/// The buffer of messages the dataflow has sent, which the host reads and writes between ticks (through the
+/// dataflow's `Dfir::io_mut`).
+impl<C, S> std::ops::Deref for EmbeddedNetworkOutputChannel<C, S> {
+    type Target = S;
+
+    fn deref(&self) -> &S {
+        &self.inner
+    }
+}
+
+impl<C, S> std::ops::DerefMut for EmbeddedNetworkOutputChannel<C, S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.inner
+    }
+}
+
+/// The receiving end of a network channel, as the host provides it: a buffer (a `Vec`) of the
+/// messages its transport delivers, which the dataflow drains every tick, for the channel end `C`
+/// (its generated marker type, under `incoming`).
 ///
 /// The host agrees to the channel's configuration and to the stream it delivers:
 /// [`EmbeddedNetworkInputChannel::new`] takes the [`ChannelConfiguration`] the host acknowledges,
@@ -297,7 +327,7 @@ pub struct EmbeddedNetworkInputChannel<C, S> {
 }
 
 impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkInputChannel<C, S> {
-    /// Wraps a host stream for the channel end `C`, with the acknowledgement of its
+    /// Wraps a host buffer for the channel end `C`, with the acknowledgement of its
     /// configuration (`channel`) and the promises of the stream it delivers (`promises`).
     pub fn new<Tr, Ser, O, R>(
         inner: S,
@@ -316,10 +346,25 @@ impl<C: EmbeddedNetworkChannel, S> EmbeddedNetworkInputChannel<C, S> {
 }
 
 impl<C, S> EmbeddedNetworkInputChannel<C, S> {
-    /// The host's stream. Used by generated code.
-    #[doc(hidden)]
+    /// Unwraps the buffer of messages for the dataflow to drain.
     pub fn into_inner(self) -> S {
         self.inner
+    }
+}
+
+/// The buffer of messages for the dataflow to drain, which the host reads and writes between ticks (through the
+/// dataflow's `Dfir::io_mut`).
+impl<C, S> std::ops::Deref for EmbeddedNetworkInputChannel<C, S> {
+    type Target = S;
+
+    fn deref(&self) -> &S {
+        &self.inner
+    }
+}
+
+impl<C, S> std::ops::DerefMut for EmbeddedNetworkInputChannel<C, S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.inner
     }
 }
 
@@ -328,7 +373,7 @@ impl<C, S> EmbeddedNetworkInputChannel<C, S> {
 /// type already says what it may do, so an acknowledgement needs no justification: calling it is
 /// the host's agreement, and a stream that becomes weaker fails the host's build until the host
 /// acknowledges the change. An
-/// [`EmbeddedOutputChannel`] or [`EmbeddedNetworkOutputChannel`] is built from a sink and the `Acknowledgements` that
+/// [`EmbeddedOutputChannel`] or [`EmbeddedNetworkOutputChannel`] is built from a buffer and the `Acknowledgements` that
 /// cover what its marker's stream may do.
 pub struct Acknowledgements<O, R> {
     _acknowledged: PhantomData<fn() -> (O, R)>,
@@ -409,12 +454,13 @@ trait RetriesAcknowledgedBy<Acknowledged, End> {}
 impl<Acknowledged: Retries, End> RetriesAcknowledgedBy<Acknowledged, End> for ExactlyOnce {}
 impl<End> RetriesAcknowledgedBy<AtLeastOnce, End> for AtLeastOnce {}
 
-/// An output of an embedded dataflow, as the host provides it: an `FnMut` sink for the channel
+/// An output of an embedded dataflow, as the host provides it: a buffer (a `Vec`) that the
+/// dataflow appends the output's items to every tick, for the channel
 /// `M` (its generated marker type, under `outputs`), whose [`EmbeddedChannel`] guarantees are
 /// what the dataflow's output stream provides.
 ///
 /// An `EmbeddedOutputChannel` exists only with acknowledgements that cover what the output may do:
-/// [`EmbeddedOutputChannel::new`] takes the [`Acknowledgements`] and checks them, so a sink cannot
+/// [`EmbeddedOutputChannel::new`] takes the [`Acknowledgements`] and checks them, so a buffer cannot
 /// silently receive elements out of order or more than once. Acknowledging more than an output
 /// may do is fine. `M` is inferred from the field the `EmbeddedOutputChannel` fills.
 pub struct EmbeddedOutputChannel<M, S> {
@@ -423,7 +469,7 @@ pub struct EmbeddedOutputChannel<M, S> {
 }
 
 impl<M: EmbeddedChannel, S> EmbeddedOutputChannel<M, S> {
-    /// Wraps a host sink for output `M`, with `acknowledgements` that cover what `M` may do.
+    /// Wraps a host buffer for output `M`, with `acknowledgements` that cover what `M` may do.
     pub fn new<O, R>(inner: S, acknowledgements: Acknowledgements<O, R>) -> Self
     where
         M: AcknowledgedBy<O, R>,
@@ -437,9 +483,24 @@ impl<M: EmbeddedChannel, S> EmbeddedOutputChannel<M, S> {
 }
 
 impl<M, S> EmbeddedOutputChannel<M, S> {
-    /// The host's sink. Used by generated code.
-    #[doc(hidden)]
+    /// Unwraps the buffer of items the dataflow has output.
     pub fn into_inner(self) -> S {
         self.inner
+    }
+}
+
+/// The buffer of items the dataflow has output, which the host reads and writes between ticks (through the
+/// dataflow's `Dfir::io_mut`).
+impl<M, S> std::ops::Deref for EmbeddedOutputChannel<M, S> {
+    type Target = S;
+
+    fn deref(&self) -> &S {
+        &self.inner
+    }
+}
+
+impl<M, S> std::ops::DerefMut for EmbeddedOutputChannel<M, S> {
+    fn deref_mut(&mut self) -> &mut S {
+        &mut self.inner
     }
 }

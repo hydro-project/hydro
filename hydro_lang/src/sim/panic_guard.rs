@@ -75,14 +75,16 @@ fn guarded<R>(handler: PanicHandler, f: impl FnOnce() -> R) -> R {
 pub fn guard_tick<Tick>(
     mut tick: Tick,
     handler: PanicHandler,
-) -> impl TickClosureBoth<Metrics = Tick::Metrics> + 'static
+) -> impl TickClosureBoth<Metrics = Tick::Metrics, Io = Tick::Io> + 'static
 where
     Tick: TickClosureBoth + 'static,
 {
-    TickClosureAsyncFn::new(async move |ctx: &mut Context<Tick::Metrics>| -> bool {
-        let mut fut = std::pin::pin!(tick.call_tick(ctx));
-        std::future::poll_fn(move |cx| guarded(handler, || fut.as_mut().poll(cx))).await
-    })
+    TickClosureAsyncFn::new(
+        async move |ctx: &mut Context<Tick::Metrics, Tick::Io>| -> bool {
+            let mut fut = std::pin::pin!(tick.call_tick(ctx));
+            std::future::poll_fn(move |cx| guarded(handler, || fut.as_mut().poll(cx))).await
+        },
+    )
 }
 
 /// Runs `f` (the dylib's instantiation of the program), reporting a panic to `handler`.

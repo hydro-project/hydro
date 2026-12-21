@@ -5,7 +5,6 @@ use hydro_lang::compile::embedded_runtime::{Acknowledgements, EmbeddedOutputChan
 use hydro_test_embedded::unordered_output::capitalize_unordered;
 
 fn main() {
-    let _outputs = capitalize_unordered::EmbeddedOutputs {
-        output: EmbeddedOutputChannel::new(|_: String| {}, Acknowledgements::new().no_order()),
-    };
+    let _output: EmbeddedOutputChannel<capitalize_unordered::outputs::output, Vec<String>> =
+        EmbeddedOutputChannel::new(Vec::new(), Acknowledgements::new().no_order());
 }

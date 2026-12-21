@@ -1,10 +1,10 @@
 error[E0277]: `hydro_test_embedded::weak_stream_channel::weak_stream_sender::outgoing::messages` may deliver its elements in any order, which the host must acknowledge
-  --> tests/compile-fail/stable/embedded_send_unacknowledged_order.rs:16:13
+  --> tests/compile-fail/stable/embedded_send_unacknowledged_order.rs:18:13
    |
-13 |         messages: EmbeddedNetworkOutputChannel::new(
-   |                   --------------------------------- required by a bound introduced by this call
+15 |     > = EmbeddedNetworkOutputChannel::new(
+   |         --------------------------------- required by a bound introduced by this call
 ...
-16 |             Acknowledgements::new().at_least_once(),
+18 |             Acknowledgements::new().at_least_once(),
    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ does not acknowledge `NoOrder`
    |
    = note: add `.no_order()` to its `Acknowledgements`

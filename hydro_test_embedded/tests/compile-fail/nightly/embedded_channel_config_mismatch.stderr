@@ -1,15 +1,15 @@
 error[E0277]: the channel end `hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages` is configured with `EmbeddedTransport<hydro_lang::live_collections::stream::ExactlyOnce, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::networking::FailStop>`, but the host acknowledges `EmbeddedTransport<hydro_lang::live_collections::stream::ExactlyOnce, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::networking::LossyDelayedForever>`
-  --> tests/compile-fail/nightly/embedded_channel_config_mismatch.rs:17:13
+  --> tests/compile-fail/nightly/embedded_channel_config_mismatch.rs:16:13
    |
-15 |           messages: EmbeddedNetworkInputChannel::new(
-   |                     -------------------------------- required by a bound introduced by this call
-16 |               stream::iter(Vec::<String>::new()),
-17 | /             ChannelConfiguration::new(
-18 | |                 EMBEDDED
-19 | |                     .never_reorders()
-20 | |                     .never_duplicates()
-21 | |                     .may_delay_forever(),
-22 | |             ),
+14 |           EmbeddedNetworkInputChannel::new(
+   |           -------------------------------- required by a bound introduced by this call
+15 |               Vec::new(),
+16 | /             ChannelConfiguration::new(
+17 | |                 EMBEDDED
+18 | |                     .never_reorders()
+19 | |                     .never_duplicates()
+20 | |                     .may_delay_forever(),
+21 | |             ),
    | |_____________^ acknowledges `EmbeddedTransport<hydro_lang::live_collections::stream::ExactlyOnce, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::networking::LossyDelayedForever>`
    |
    = help: the trait `embedded_runtime::AcknowledgesTransport<EmbeddedTransport<hydro_lang::live_collections::stream::ExactlyOnce, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::networking::FailStop>, hydro_test_embedded::echo_network_embedded::echo_receiver::incoming::messages>` is not implemented for `EmbeddedTransport<hydro_lang::live_collections::stream::ExactlyOnce, hydro_lang::live_collections::stream::TotalOrder, hydro_lang::networking::LossyDelayedForever>`

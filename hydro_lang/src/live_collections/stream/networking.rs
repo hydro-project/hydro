@@ -554,10 +554,11 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
 impl<'a, T, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries> Stream<T, L, B, O, R> {
     /// Creates an external output for embedded deployment mode.
     ///
-    /// The `name` parameter specifies the name of the field in the generated
-    /// `EmbeddedOutputs` struct that will receive elements from this stream: an
-    /// [`EmbeddedOutputChannel`](crate::compile::embedded_runtime::EmbeddedOutputChannel) around the host's
-    /// `FnMut(T)` callback. The stream's ordering `O` and retries `R` are what the host
+    /// The `name` parameter names the `out_<name>` field of the location's generated
+    /// `EmbeddedIo` struct that receives elements from this stream: an
+    /// [`EmbeddedOutputChannel`](crate::compile::embedded_runtime::EmbeddedOutputChannel) around a
+    /// `Vec<T>` that the dataflow appends to every tick and the host drains between ticks. The
+    /// stream's ordering `O` and retries `R` are what the host
     /// receives; the host must acknowledge each way they may be weaker than `TotalOrder` and
     /// `ExactlyOnce`, or it does not compile.
     pub fn embedded_output(self, name: impl Into<String>) {
