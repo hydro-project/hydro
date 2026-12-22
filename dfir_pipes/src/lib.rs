@@ -122,7 +122,7 @@ const fn mut_unit<'a>() -> &'a mut () {
 /// A pipeline with a stage that may pend does not implement `RunSync`, so this is a type error
 /// rather than a panic:
 ///
-/// ```compile_fail,E0277
+/// ```compile_fail,E0599
 /// use dfir_pipes::RunSync;
 /// use dfir_pipes::pull::{self, Pull};
 ///

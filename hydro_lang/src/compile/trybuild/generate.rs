@@ -989,8 +989,13 @@ pub fn create_trybuild() -> Result<TrybuildProject, trybuild_internals_api::erro
 
     let mut dev_dependency_features = vec![];
     source_manifest.dev_dependencies.retain(|k, v| {
-        if source_manifest.dependencies.contains_key(k) {
+        if let Some(dep) = source_manifest.dependencies.get(k) {
             // already a non-dev dependency, so drop the dep and put the features under the test flag
+            if dep.optional {
+                // The staged `__deps` module re-exports dev-dependencies under the test flag, so
+                // the test flag must enable an optional dependency even if it adds no features.
+                dev_dependency_features.push(format!("dep:{k}"));
+            }
             for feat in &v.features {
                 dev_dependency_features.push(format!("{}/{}", k, feat));
             }
