@@ -17,6 +17,18 @@ pub fn capitalize_unordered<'a>(input: Stream<String, Process<'a, ()>>) {
         .embedded_output("output");
 }
 
+/// Like [`capitalize`], but loops the input through a `sidecar_bidi` first.
+pub fn capitalize_sidecar<'a>(process: &Process<'a, ()>, input: Stream<String, Process<'a, ()>>) {
+    let (looped, handle) = process.sidecar_bidi::<String, String, _>(q!(|| {
+        let (sink, stream) = futures::channel::mpsc::unbounded::<String>();
+        (stream, sink)
+    }));
+    handle.complete(input.weaken_ordering::<NoOrder>());
+    looped
+        .map(q!(|s| s.to_uppercase()))
+        .embedded_output("output");
+}
+
 #[cfg(test)]
 mod tests {
     use hydro_lang::compile::embedded::EmbeddedCodegenOptions;

@@ -183,6 +183,17 @@ pub mod self_id {
     reason = "generated code"
 )]
 #[allow(unused_imports, unused_qualifications, missing_docs, non_snake_case)]
+pub mod capitalize_sidecar {
+    include!(concat!(env!("OUT_DIR"), "/capitalize_sidecar.rs"));
+}
+
+#[cfg(feature = "test_embedded")]
+#[expect(
+    clippy::allow_attributes,
+    clippy::allow_attributes_without_reason,
+    reason = "generated code"
+)]
+#[allow(unused_imports, unused_qualifications, missing_docs, non_snake_case)]
 pub mod m2o_send {
     include!(concat!(env!("OUT_DIR"), "/m2o_send.rs"));
 }
@@ -312,6 +323,28 @@ mod tests {
     #[tokio::test]
     async fn test_embedded_capitalize_flame_attribution() {
         check_capitalize!(embedded_flame_attribution);
+    }
+
+    // --- capitalize_sidecar (the input goes out to a `sidecar_bidi` and comes back) ---
+    #[tokio::test]
+    async fn test_embedded_capitalize_sidecar() {
+        let input = stream::iter(vec!["hello".to_owned(), "world".to_owned()]);
+        let mut collected = vec![];
+        let outputs = crate::capitalize_sidecar::capitalize::EmbeddedOutputs {
+            output: EmbeddedOutputChannel::new(
+                |s: String| collected.push(s),
+                Acknowledgements::new(),
+            ),
+        };
+        let mut flow = crate::capitalize_sidecar::capitalize(
+            crate::capitalize_sidecar::capitalize::EmbeddedInputs {
+                input: in_memory(input),
+            },
+            outputs,
+        );
+        flow.run_available_sync();
+        drop(flow);
+        assert_eq!(collected, vec!["HELLO", "WORLD"]);
     }
 
     // --- capitalize_unordered (an unordered output, no networking) ---

@@ -383,4 +383,24 @@ fn generate_embedded() {
         )
         .unwrap();
     }
+
+    // --- capitalize_sidecar (the generated function has to set the sidecar up itself) ---
+    {
+        let mut flow = hydro_lang::compile::builder::FlowBuilder::new();
+        let process = flow.process::<()>();
+        hydro_test::local::capitalize::capitalize_sidecar(
+            &process,
+            process.embedded_input("input"),
+        );
+
+        let code = flow
+            .with_process(&process, "capitalize")
+            .generate_embedded("hydro_test");
+
+        std::fs::write(
+            format!("{out_dir}/capitalize_sidecar.rs"),
+            prettyplease::unparse(&code),
+        )
+        .unwrap();
+    }
 }
