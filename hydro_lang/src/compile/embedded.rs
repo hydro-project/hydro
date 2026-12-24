@@ -1059,6 +1059,9 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
     /// ```ignore
     /// include!(concat!(env!("OUT_DIR"), "/embedded.rs"));
     /// ```
+    ///
+    /// The generated function calls the closures passed to `sidecar_bidi`, so if one of them
+    /// needs an async runtime (e.g. it calls `tokio::spawn`), call the function inside one.
     pub fn generate_embedded(self, crate_name: &str) -> syn::File {
         self.generate_embedded_with_options(crate_name, &EmbeddedCodegenOptions::default())
     }
@@ -1571,6 +1574,9 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 .chain(net_out_params)
                 .collect();
 
+            // Setup statements that the dataflow reads from, e.g. the `sidecar_bidi` stream and sink.
+            let extra_stmts = compiled.extra_stmts.get(location_key).into_iter().flatten();
+
             let dfir_metrics_ty = crate::compile::dfir_metrics_state_type(&as_code_options, &root);
             let ret_type: syn::Type = syn::parse_quote! { #root::runtime_support::dfir_rs::scheduled::context::Dfir<impl #root::runtime_support::dfir_rs::scheduled::context::TickClosureBoth<Metrics = #dfir_metrics_ty>> };
 
@@ -1578,6 +1584,7 @@ impl super::deploy::DeployFlow<'_, EmbeddedDeploy> {
                 #[allow(unused, non_snake_case, clippy::suspicious_else_formatting, clippy::clone_on_copy)]
                 pub fn #fn_ident<#(#extra_fn_generics),*>(#(#all_params),*) -> #ret_type {
                     #(#extra_destructure)*
+                    #(#extra_stmts)*
                     #dfir_tokens
                 }
             };
