@@ -81,10 +81,9 @@ pub fn capitalize<
             unused_qualifications,
             unused_mut,
             unused_variables,
-            clippy::await_holding_refcell_ref,
             clippy::deref_addrof
         )]
-        let __dfir_inline_tick = async move |
+        let __dfir_inline_tick = move |
             df: &mut __root_dfir_rs::scheduled::context::Context<()>|
         {
             {
@@ -102,7 +101,8 @@ pub fn capitalize<
                         #[inline(always)]
                         pub fn op_1v1__source_stream__0<Item, Input>(
                             input: Input,
-                        ) -> impl __root_dfir_rs::dfir_pipes::pull::Pull<
+                        ) -> impl for<'ctx> __root_dfir_rs::dfir_pipes::pull::Pull<
+                            Ctx<'ctx> = Input::Ctx<'ctx>,
                             Item = Item,
                             Meta = (),
                             CanPend = Input::CanPend,
@@ -173,7 +173,8 @@ pub fn capitalize<
                         #[inline(always)]
                         pub fn op_2v1__map__1<Item, Input>(
                             input: Input,
-                        ) -> impl __root_dfir_rs::dfir_pipes::pull::Pull<
+                        ) -> impl for<'ctx> __root_dfir_rs::dfir_pipes::pull::Pull<
+                            Ctx<'ctx> = Input::Ctx<'ctx>,
                             Item = Item,
                             Meta = (),
                             CanPend = Input::CanPend,
@@ -232,9 +233,10 @@ pub fn capitalize<
                         #[inline(always)]
                         pub fn op_3v1__for_each__2<Item, Psh>(
                             psh: Psh,
-                        ) -> impl __root_dfir_rs::dfir_pipes::push::Push<
+                        ) -> impl for<'ctx> __root_dfir_rs::dfir_pipes::push::Push<
                             Item,
                             (),
+                            Ctx<'ctx> = Psh::Ctx<'ctx>,
                             CanPend = Psh::CanPend,
                         >
                         where
@@ -305,8 +307,9 @@ pub fn capitalize<
                         }
                         op_3v1__for_each__2(op_3v1)
                     };
-                    __root_dfir_rs::dfir_pipes::pull::Pull::send_push(op_2v1, op_3v1)
-                        .await;
+                    __root_dfir_rs::dfir_pipes::RunSync::run_sync(
+                        __root_dfir_rs::dfir_pipes::pull::Pull::send_push(op_2v1, op_3v1),
+                    );
                     __root_dfir_rs::dfir_pipes::pull::Pull::drain_sync(
                         &mut sg_1v1_node_1v1_stream_fused,
                     );
@@ -320,7 +323,9 @@ pub fn capitalize<
             ::std::mem::take(&mut __dfir_work_done)
         };
         __root_dfir_rs::scheduled::context::Dfir::new(
-            __root_dfir_rs::scheduled::context::TickClosureFn::new(__dfir_inline_tick),
+            __root_dfir_rs::scheduled::context::TickClosureSyncFn::new(
+                __dfir_inline_tick,
+            ),
             df,
             None,
             None,
