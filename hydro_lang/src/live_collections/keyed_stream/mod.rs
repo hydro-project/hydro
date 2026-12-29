@@ -524,7 +524,7 @@ impl<'a, K, V, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
         }
     }
 
-    #[deprecated = "use `weaken_ordering::<NoOrder>()` instead"]
+    #[deprecated(since = "0.16.0", note = "use `weaken_ordering::<NoOrder>()` instead")]
     /// Weakens the ordering guarantee provided by the stream to [`NoOrder`],
     /// which is always safe because that is the weakest possible guarantee.
     pub fn weakest_ordering(self) -> KeyedStream<K, V, L, B, NoOrder, R> {
@@ -625,7 +625,10 @@ impl<'a, K, V, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries>
         }
     }
 
-    #[deprecated = "use `weaken_retries::<AtLeastOnce>()` instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `weaken_retries::<AtLeastOnce>()` instead"
+    )]
     /// Weakens the retries guarantee provided by the stream to [`AtLeastOnce`],
     /// which is always safe because that is the weakest possible guarantee.
     pub fn weakest_retries(self) -> KeyedStream<K, V, L, B, O, AtLeastOnce> {
@@ -2836,7 +2839,7 @@ impl<'a, K, V, L: Location<'a>, O: Ordering, R: Retries> KeyedStream<K, V, L, Un
     }
 
     /// Deprecated: use [`KeyedStream::merge_unordered`] instead.
-    #[deprecated(note = "use `merge_unordered` instead")]
+    #[deprecated(since = "0.16.0", note = "use `merge_unordered` instead")]
     pub fn interleave<O2: Ordering, R2: Retries>(
         self,
         other: KeyedStream<K, V, L, Unbounded, O2, R2>,

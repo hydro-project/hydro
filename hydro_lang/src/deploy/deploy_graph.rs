@@ -613,7 +613,7 @@ impl TrybuildHost {
         self
     }
 
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn tracing(self, tracing: TracingOptions) -> Self {
         assert!(
             self.tracing.is_none(),
@@ -644,7 +644,7 @@ impl TrybuildHost {
         Self { env, ..self }
     }
 
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn pin_to_core(self, core: usize) -> Self {
         Self {
             pin_to_core: Some(core),

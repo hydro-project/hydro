@@ -166,13 +166,13 @@ impl RustCrate {
 
     /// Marks this crate as a generated trybuild `dylib-examples` crate whose examples link
     /// dynamically against the trybuild dylib with cargo package name `dylib_package`.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn dylib_package(mut self, dylib_package: impl Into<String>) -> Self {
         self.dylib_package = Some(dylib_package.into());
         self
     }
 
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn no_default_features(mut self) -> Self {
         self.no_default_features = true;
         self
@@ -231,7 +231,7 @@ impl RustCrate {
         self
     }
 
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn pin_to_core(mut self, core: usize) -> Self {
         self.pin_to_core = Some(core);
         self

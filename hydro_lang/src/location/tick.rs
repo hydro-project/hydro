@@ -192,7 +192,7 @@ where
     }
 
     /// Use [`Self::parent_location`] instead.
-    #[deprecated(note = "use `.parent_location()` instead")]
+    #[deprecated(since = "0.17.0", note = "use `.parent_location()` instead")]
     pub fn outer(&self) -> &L {
         self.parent_location()
     }

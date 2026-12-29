@@ -1017,7 +1017,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `Optional::is_some()` instead"
+    )]
     pub fn filter_if_some<U>(
         self,
         signal: Optional<U, L, B>,
@@ -1063,7 +1066,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `!Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `!Optional::is_some()` instead"
+    )]
     pub fn filter_if_none<U>(
         self,
         other: Optional<U, L, B>,

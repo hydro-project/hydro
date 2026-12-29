@@ -1686,7 +1686,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `Optional::is_some()` instead"
+    )]
     pub fn filter_if_some<U>(self, signal: Optional<U, L, B>) -> Optional<T, L, B>
     where
         B: IsBounded,
@@ -1730,7 +1733,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `!Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `!Optional::is_some()` instead"
+    )]
     pub fn filter_if_none<U>(self, other: Optional<U, L, B>) -> Optional<T, L, B>
     where
         B: IsBounded,
@@ -1766,7 +1772,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `Optional::is_some()` instead"
+    )]
     pub fn if_some_then<U>(self, value: Singleton<U, L, B>) -> Optional<U, L, B>
     where
         B: IsBounded,
