@@ -4,7 +4,7 @@ import { extractMermaid } from '../../../src/util';
 # Architecture
 
 :::warning
-TODO(inline): This page references the scheduled DFIR architecture (subgraphs, handoffs, strata) which is being replaced by the inline codegen path. Content is out of date.
+TODO(inline): The graph below comes from the disabled reachability example and still carries `stratum` labels, and the Core API section is out of date.
 :::
 
 DFIR graphs are divided into two layers: the outer _scheduled layer_ and
@@ -25,16 +25,20 @@ date as time passes.
 
 ## Scheduled Layer
 
-The scheduled layer is dynamic: it stores a list of operators (or "subgraphs")
-as well as buffers ("handoffs") between them. The scheduled layer chooses how
-to schedule the operators (naturally), and when each operator runs it pulls
-from its input handoffs and pushes to its output handoffs. This setup is
-extremely flexible: operators can have any number of input or output handoffs
-so we can easily represent any graph topology. However this flexibility comes
-at a performance cost due to the overhead of scheduling, buffering, and lack
-of inter-operator compiler optimization.
+The scheduled layer runs the subgraphs and owns the buffers ("handoffs") between
+them. Its schedule is fixed at compile time: `dfir_syntax!` sorts the subgraphs
+in topological order and emits a single tick closure that runs every subgraph
+once per tick in that order. Each handoff is a local `Vec` buffer which one
+subgraph fills and a later subgraph drains. The
+[`Dfir` struct](rust:dfir_rs::scheduled::context::Dfir) runs that closure one
+tick at a time, and starts another tick when external input arrives or a
+`defer_tick()` buffer holds items. See
+[Streaming and Blocking Operators](../concepts/stratification.md#technical-details)
+for where handoffs are inserted and how a tick runs.
 
-The _compiled layer_ helps avoids the costs of the scheduled layer. We can
+Every item that crosses a handoff is written to and read back from its buffer,
+and operators on opposite sides of a handoff are compiled separately.
+The _compiled layer_ avoids these costs within a subgraph. We can
 combine several operators into a _subgraph_ which are compiled and optimized as
 a single scheduled subgraph. The scheduled layer then runs the entire subgraph
 as if it was one operator with many inputs and outputs. Note the layering here:
