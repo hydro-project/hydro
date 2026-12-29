@@ -108,6 +108,21 @@ macro_rules! trybuild_compile_fail {
             }
         }
 
+        // `q!` names its hidden macro after the source file path relative to
+        // `STAGELEFT_FINAL_CRATE_MANIFEST_DIR` (falling back to `CARGO_MANIFEST_DIR`), and that
+        // name appears in the expected stderr. trybuild compiles each test file as part of a
+        // generated crate under `target/`, whose `CARGO_MANIFEST_DIR` is not an ancestor of the
+        // test file, so the name would embed the machine's absolute path. Pointing the variable at
+        // this crate keeps the name relative (`tests/compile-fail/...`) and the snapshots portable.
+        // SAFETY: every caller is the only test in its binary, so no other thread reads the
+        // environment concurrently.
+        unsafe {
+            std::env::set_var(
+                "STAGELEFT_FINAL_CRATE_MANIFEST_DIR",
+                env!("CARGO_MANIFEST_DIR"),
+            );
+        }
+
         let pattern = stderr_dir.join($glob);
         let t = $crate::trybuild::TestCases::new();
         t.compile_fail(pattern.to_str().unwrap());

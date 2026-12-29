@@ -137,5 +137,5 @@ unused_async = "warn"
 unused_peekable = "warn"
 
 [workspace.dependencies]
-stageleft = "0.16.0"
-stageleft_tool = "0.16.0"
+stageleft = "0.16.1"
+stageleft_tool = "0.16.1"
