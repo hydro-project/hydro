@@ -316,6 +316,8 @@ pub fn unbounded<T>() -> (Sender<T>, Receiver<T>) {
 
 #[cfg(test)]
 mod test {
+    use std::pin::pin;
+
     use futures::StreamExt;
     use rand::RngExt;
     use tokio::task::LocalSet;
@@ -459,7 +461,7 @@ mod test {
         let (send, mut recv) = bounded::<u8>(1);
         assert_eq!(
             Poll::Ready(Ok(())),
-            Box::pin(send.send(0)).as_mut().poll(&mut cx)
+            pin!(send.send(0)).as_mut().poll(&mut cx)
         );
 
         let mut blocked: Vec<_> = (1..=3).map(|x| Box::pin(send.send(x))).collect();
