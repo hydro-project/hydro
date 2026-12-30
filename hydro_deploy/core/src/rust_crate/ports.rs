@@ -191,7 +191,7 @@ pub struct RustCratePortConfig {
 }
 
 impl RustCratePortConfig {
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn merge(mut self) -> Self {
         self.merge = true;
         self

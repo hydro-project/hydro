@@ -40,6 +40,7 @@ impl<T> Default<T> {
 /// Helper function for unstyled `use` in `sliced!` macro - wraps the collection in Default style.
 #[doc(hidden)]
 #[deprecated(
+    since = "0.17.0",
     note = "use `use::batch(...)` for stream-like collections or `use::snapshot(...)` for singleton-like collections instead"
 )]
 pub fn default<T>(t: T, nondet: NonDet) -> Default<T> {

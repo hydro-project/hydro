@@ -96,7 +96,10 @@ pub(crate) fn deserialize_bincode<T: DeserializeOwned>(tagged: Option<&syn::Type
 }
 
 impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>, B, O, R> {
-    #[deprecated = "use Stream::send(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::send(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// "Moves" elements of this stream to a new distributed location by sending them over the network,
     /// using [`bincode`] to serialize/deserialize messages.
     ///
@@ -226,7 +229,10 @@ impl<'a, T, L, B: Boundedness, O: Ordering, R: Retries> Stream<T, Process<'a, L>
         )
     }
 
-    #[deprecated = "use Stream::broadcast(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::broadcast(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Broadcasts elements of this stream to all members of a cluster by sending them over the network,
     /// using [`bincode`] to serialize/deserialize messages.
     ///
@@ -577,7 +583,10 @@ impl<'a, T, L: Location<'a>, B: Boundedness, O: Ordering, R: Retries> Stream<T, 
 impl<'a, T, L, L2, Id2: Clone + Eq + Hash + 'a, B: Boundedness, O: Ordering, R: Retries>
     Stream<(MemberId<L2, Id2>, T), Process<'a, L>, B, O, R>
 {
-    #[deprecated = "use Stream::demux(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::demux(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Sends elements of this stream to specific members of a cluster, identified by a [`MemberId`],
     /// using [`bincode`] to serialize/deserialize messages.
     ///
@@ -680,7 +689,10 @@ impl<'a, T, L, L2, Id2: Clone + Eq + Hash + 'a, B: Boundedness, O: Ordering, R: 
 }
 
 impl<'a, T, L, B: Boundedness> Stream<T, Process<'a, L>, B, TotalOrder, ExactlyOnce> {
-    #[deprecated = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Distributes elements of this stream to cluster members in a round-robin fashion, using
     /// [`bincode`] to serialize/deserialize messages.
     ///
@@ -829,7 +841,10 @@ impl<'a, T, L, B: Boundedness> Stream<T, Process<'a, L>, B, TotalOrder, ExactlyO
 impl<'a, T, L, Id: Clone + Eq + Hash + 'a, B: Boundedness, C: Consistency>
     Stream<T, Cluster<'a, L, Id, C>, B, TotalOrder, ExactlyOnce>
 {
-    #[deprecated = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::round_robin(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Distributes elements of this stream to cluster members in a round-robin fashion, using
     /// [`bincode`] to serialize/deserialize messages.
     ///
@@ -991,7 +1006,10 @@ impl<'a, T, L, Id: Clone + Eq + Hash + 'a, B: Boundedness, C: Consistency>
 impl<'a, T, L, Id: Clone + Eq + Hash + 'a, B: Boundedness, C: Consistency, O: Ordering, R: Retries>
     Stream<T, Cluster<'a, L, Id, C>, B, O, R>
 {
-    #[deprecated = "use Stream::send(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::send(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// "Moves" elements of this stream from a cluster to a process by sending them over the network,
     /// using [`bincode`] to serialize/deserialize messages.
     ///
@@ -1181,7 +1199,10 @@ impl<'a, T, L, Id: Clone + Eq + Hash + 'a, B: Boundedness, C: Consistency, O: Or
         raw_stream.into_keyed()
     }
 
-    #[deprecated = "use Stream::broadcast(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::broadcast(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Broadcasts elements of this stream at each source member to all members of a destination
     /// cluster, using [`bincode`] to serialize/deserialize messages.
     ///
@@ -1465,7 +1486,10 @@ impl<
     R: Retries,
 > Stream<(MemberId<L2, Id2>, T), Cluster<'a, L, Id, C>, B, O, R>
 {
-    #[deprecated = "use Stream::demux(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use Stream::demux(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Sends elements of this stream at each source member to specific members of a destination
     /// cluster, identified by a [`MemberId`], using [`bincode`] to serialize/deserialize messages.
     ///

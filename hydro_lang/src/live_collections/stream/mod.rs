@@ -1174,7 +1174,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `Optional::is_some()` instead"
+    )]
     pub fn filter_if_some<U>(self, signal: Optional<U, L, Bounded>) -> Stream<T, L, B, O, R> {
         self.filter_if(signal.is_some())
     }
@@ -1213,7 +1216,10 @@ where
     /// # }));
     /// # }
     /// ```
-    #[deprecated(note = "use `filter_if` with `!Optional::is_some()` instead")]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `filter_if` with `!Optional::is_some()` instead"
+    )]
     pub fn filter_if_none<U>(self, other: Optional<U, L, Bounded>) -> Stream<T, L, B, O, R> {
         self.filter_if(other.is_none())
     }
@@ -2500,7 +2506,7 @@ where
         }
     }
 
-    #[deprecated = "use `weaken_ordering::<NoOrder>()` instead"]
+    #[deprecated(since = "0.16.0", note = "use `weaken_ordering::<NoOrder>()` instead")]
     /// Weakens the ordering guarantee provided by the stream to [`NoOrder`],
     /// which is always safe because that is the weakest possible guarantee.
     pub fn weakest_ordering(self) -> Stream<T, L, B, NoOrder, R> {
@@ -2605,7 +2611,10 @@ where
         }
     }
 
-    #[deprecated = "use `weaken_retries::<AtLeastOnce>()` instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use `weaken_retries::<AtLeastOnce>()` instead"
+    )]
     /// Weakens the retries guarantee provided by the stream to [`AtLeastOnce`],
     /// which is always safe because that is the weakest possible guarantee.
     pub fn weakest_retries(self) -> Stream<T, L, B, O, AtLeastOnce> {
@@ -2773,7 +2782,7 @@ impl<'a, T, L: Location<'a>, O: Ordering, R: Retries> Stream<T, L, Unbounded, O,
     }
 
     /// Deprecated: use [`Stream::merge_unordered`] instead.
-    #[deprecated(note = "use `merge_unordered` instead")]
+    #[deprecated(since = "0.16.0", note = "use `merge_unordered` instead")]
     pub fn interleave<O2: Ordering, R2: Retries>(
         self,
         other: Stream<T, L, Unbounded, O2, R2>,

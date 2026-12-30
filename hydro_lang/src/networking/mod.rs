@@ -501,7 +501,7 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     /// making progress, that channel will not experience a failure that would cause the test to
     /// block indefinitely. However, any *safety* issues caused by connection failures will still
     /// be caught, such as a race condition between a failed connection and some other message.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn fail_stop(self) -> NetworkingConfig<Tcp<FailStop>, S> {
         NetworkingConfig {
             name: self.name,
@@ -517,7 +517,7 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     ///
     /// # Non-Determinism
     /// A lossy TCP channel will non-deterministically drop messages during execution.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn lossy(self, nondet: NonDet) -> NetworkingConfig<Tcp<Lossy>, S> {
         let _ = nondet;
         NetworkingConfig {
@@ -541,7 +541,7 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
     /// [`.test_safety_only()`](crate::sim::flow::SimFlow::test_safety_only) to opt in:
     /// the simulator will not actually drop packets—it delays "dropped" messages until
     /// the end of the execution, which catches safety bugs but cannot test liveness.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn lossy_delayed_forever(self) -> NetworkingConfig<Tcp<LossyDelayedForever>, S> {
         NetworkingConfig {
             name: self.name,
@@ -553,7 +553,7 @@ impl<S: ?Sized> NetworkingConfig<Tcp<()>, S> {
 impl<O, F, S: ?Sized> NetworkingConfig<EmbeddedTransport<(), O, F>, S> {
     /// Declares that the host's channel never delivers a message more than once, so the
     /// received stream keeps the sent stream's retries.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn never_duplicates(
         self,
     ) -> NetworkingConfig<EmbeddedTransport<ExactlyOnce, O, F>, S> {
@@ -565,7 +565,7 @@ impl<O, F, S: ?Sized> NetworkingConfig<EmbeddedTransport<(), O, F>, S> {
 
     /// Declares that the host's channel may deliver a message more than once, so the received
     /// stream is [`AtLeastOnce`].
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn may_duplicate(self) -> NetworkingConfig<EmbeddedTransport<AtLeastOnce, O, F>, S> {
         NetworkingConfig {
             name: self.name,
@@ -577,7 +577,7 @@ impl<O, F, S: ?Sized> NetworkingConfig<EmbeddedTransport<(), O, F>, S> {
 impl<R, F, S: ?Sized> NetworkingConfig<EmbeddedTransport<R, (), F>, S> {
     /// Declares that the host's channel delivers each sender's messages in the order it sent
     /// them, so the received stream keeps the sent stream's order.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn never_reorders(self) -> NetworkingConfig<EmbeddedTransport<R, TotalOrder, F>, S> {
         NetworkingConfig {
             name: self.name,
@@ -587,7 +587,7 @@ impl<R, F, S: ?Sized> NetworkingConfig<EmbeddedTransport<R, (), F>, S> {
 
     /// Declares that the host's channel may deliver a sender's messages in a different order
     /// than it sent them, so the received stream is [`NoOrder`].
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn may_reorder(self) -> NetworkingConfig<EmbeddedTransport<R, NoOrder, F>, S> {
         NetworkingConfig {
             name: self.name,
@@ -602,7 +602,7 @@ impl<R, O, S: ?Sized> NetworkingConfig<EmbeddedTransport<R, O, ()>, S> {
     /// [`never_duplicates`](NetworkingConfig::never_duplicates), this holds as long as the
     /// channel remains live; if it fails, it delivers nothing more, like
     /// [`TCP.fail_stop()`](NetworkingConfig::fail_stop).
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn never_drops(self) -> NetworkingConfig<EmbeddedTransport<R, O, FailStop>, S> {
         NetworkingConfig {
             name: self.name,
@@ -615,7 +615,7 @@ impl<R, O, S: ?Sized> NetworkingConfig<EmbeddedTransport<R, O, ()>, S> {
     ///
     /// # Non-Determinism
     /// A lossy channel will non-deterministically drop messages during execution.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn may_drop(
         self,
         nondet: NonDet,
@@ -634,7 +634,7 @@ impl<R, O, S: ?Sized> NetworkingConfig<EmbeddedTransport<R, O, ()>, S> {
     ///
     /// The Hydro simulator requires
     /// [`.test_safety_only()`](crate::sim::flow::SimFlow::test_safety_only) for this mode.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn may_delay_forever(
         self,
     ) -> NetworkingConfig<EmbeddedTransport<R, O, LossyDelayedForever>, S> {
@@ -654,7 +654,7 @@ impl<S: ?Sized> NetworkingConfig<Udp<()>, S> {
     ///
     /// # Non-Determinism
     /// A lossy UDP channel will non-deterministically drop messages during execution.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn lossy(self, nondet: NonDet) -> NetworkingConfig<Udp<Lossy>, S> {
         let _ = nondet;
         NetworkingConfig {
@@ -678,7 +678,7 @@ impl<S: ?Sized> NetworkingConfig<Udp<()>, S> {
     /// [`.test_safety_only()`](crate::sim::flow::SimFlow::test_safety_only) to opt in:
     /// the simulator will not actually drop packets—it delays "dropped" messages until
     /// the end of the execution, which catches safety bugs but cannot test liveness.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated config; dropping it discards the setting"]
     pub const fn lossy_delayed_forever(self) -> NetworkingConfig<Udp<LossyDelayedForever>, S> {
         NetworkingConfig {
             name: self.name,

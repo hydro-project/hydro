@@ -440,7 +440,7 @@ impl MaelstromDeployment {
     }
 
     /// Set the node count.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn node_count(mut self, count: usize) -> Self {
         self.node_count = count;
         self
@@ -453,14 +453,14 @@ impl MaelstromDeployment {
     }
 
     /// Set the time limit in seconds.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn time_limit(mut self, seconds: u64) -> Self {
         self.time_limit = Some(seconds);
         self
     }
 
     /// Set the request rate per second.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn rate(mut self, rate: u64) -> Self {
         self.rate = Some(rate);
         self

@@ -70,7 +70,7 @@ pub struct SimFlow<'a> {
 
 impl<'a> SimFlow<'a> {
     /// Sets the maximum size of the given cluster in the simulation.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn with_cluster_size<C>(mut self, cluster: &Cluster<'a, C>, max_size: usize) -> Self {
         self.cluster_max_sizes.insert(cluster.key, max_size);
         self
@@ -84,7 +84,7 @@ impl<'a> SimFlow<'a> {
     /// it only tests safety properties—not liveness—since messages may never arrive.
     /// Calling this method acknowledges that the simulation will not verify that the
     /// program eventually makes progress.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn test_safety_only(mut self) -> Self {
         self.test_safety_only = true;
         self
@@ -94,7 +94,7 @@ impl<'a> SimFlow<'a> {
     /// nodes are treated as identity no-ops in the simulator. When disabled (the default),
     /// encountering a consistency assertion will panic because validating consistency
     /// assertions is not yet supported in the simulator.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn skip_consistency_assertions(mut self) -> Self {
         self.skip_consistency_assertions = true;
         self
@@ -102,7 +102,7 @@ impl<'a> SimFlow<'a> {
 
     /// Sets the number of fuzz iterations for this test. Overrides the
     /// the default value of 8192.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn unit_test_fuzz_iterations(mut self, iterations: usize) -> Self {
         self.unit_test_fuzz_iterations = iterations;
         self
@@ -111,7 +111,7 @@ impl<'a> SimFlow<'a> {
     /// Limits how many bytes of random input each fuzz iteration may consume when a fuzz
     /// test runs. Once the limit is reached, every remaining decision gets the driver's
     /// fallback value. Defaults to 4096 (the default for bolero / libfuzzer).
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn fuzz_max_len(mut self, max_len: usize) -> Self {
         self.fuzz_max_len = max_len;
         self
@@ -130,7 +130,7 @@ impl<'a> SimFlow<'a> {
     /// The budget is per operator (and per cluster member). Operators inside a tick get a
     /// fresh budget on every tick execution. Each top-level operator consumes its budget
     /// across ticks with no refreshes.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn retries_depth(mut self, depth: usize) -> Self {
         self.retries_depth = Some(depth);
         self

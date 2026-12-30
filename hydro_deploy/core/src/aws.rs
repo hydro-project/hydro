@@ -357,7 +357,7 @@ impl AwsEc2IamInstanceProfile {
     }
 
     /// Enables running and emitting telemetry via the CloudWatch agent.
-    #[must_use]
+    #[must_use = "consumes `self` and returns the updated builder; dropping it discards the setting"]
     pub fn add_cloudwatch_agent_server_policy_arn(self) -> Self {
         self.add_policy_arn("arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy")
     }

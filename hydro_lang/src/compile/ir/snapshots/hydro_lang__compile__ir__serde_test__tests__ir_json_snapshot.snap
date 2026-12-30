@@ -43,7 +43,7 @@ expression: json
                       "cardinality": null,
                       "tag": null,
                       "op": {
-                        "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:120",
+                        "span": "./hydro_lang/src/compile/ir/serde_test.rs:120",
                         "cpu_usage": null,
                         "network_recv_cpu_usage": null,
                         "id": null
@@ -70,7 +70,7 @@ expression: json
                   "cardinality": null,
                   "tag": null,
                   "op": {
-                    "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:120",
+                    "span": "./hydro_lang/src/compile/ir/serde_test.rs:120",
                     "cpu_usage": null,
                     "network_recv_cpu_usage": null,
                     "id": null
@@ -98,7 +98,7 @@ expression: json
             "cardinality": null,
             "tag": null,
             "op": {
-              "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:121",
+              "span": "./hydro_lang/src/compile/ir/serde_test.rs:121",
               "cpu_usage": null,
               "network_recv_cpu_usage": null,
               "id": null
@@ -107,7 +107,7 @@ expression: json
         }
       },
       "op_metadata": {
-        "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:122",
+        "span": "./hydro_lang/src/compile/ir/serde_test.rs:122",
         "cpu_usage": null,
         "network_recv_cpu_usage": null,
         "id": null
@@ -144,7 +144,7 @@ expression: json
             "cardinality": null,
             "tag": null,
             "op": {
-              "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:121",
+              "span": "./hydro_lang/src/compile/ir/serde_test.rs:121",
               "cpu_usage": null,
               "network_recv_cpu_usage": null,
               "id": null
@@ -153,7 +153,7 @@ expression: json
         }
       },
       "op_metadata": {
-        "span": "[workspace]/hydro_lang/src/compile/ir/serde_test.rs:123",
+        "span": "./hydro_lang/src/compile/ir/serde_test.rs:123",
         "cpu_usage": null,
         "network_recv_cpu_usage": null,
         "id": null

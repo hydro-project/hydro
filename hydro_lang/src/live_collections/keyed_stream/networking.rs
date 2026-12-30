@@ -19,7 +19,10 @@ use crate::networking::{NetworkFor, TCP};
 impl<'a, T, L, L2, Id2: Clone + Eq + Hash + 'a, B: Boundedness, O: Ordering, R: Retries>
     KeyedStream<MemberId<L2, Id2>, T, Process<'a, L>, B, O, R>
 {
-    #[deprecated = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Sends each group of this stream to a specific member of a cluster, with the [`MemberId`] key
     /// identifying the recipient for each group and using [`bincode`] to serialize/deserialize messages.
     ///
@@ -173,7 +176,10 @@ impl<'a, T, L, L2, Id2: Clone + Eq + Hash + 'a, B: Boundedness, O: Ordering, R: 
 impl<'a, K, T, L, L2, Id2: Clone + Eq + Hash + 'a, B: Boundedness, O: Ordering, R: Retries>
     KeyedStream<(MemberId<L2, Id2>, K), T, Process<'a, L>, B, O, R>
 {
-    #[deprecated = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Sends each group of this stream to a specific member of a cluster. The input stream has a
     /// compound key where the first element is the recipient's [`MemberId`] and the second element
     /// is a key that will be sent along with the value, using [`bincode`] to serialize/deserialize
@@ -335,7 +341,10 @@ impl<
     R: Retries,
 > KeyedStream<MemberId<L2, Id2>, T, Cluster<'a, L, Id, C>, B, O, R>
 {
-    #[deprecated = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use KeyedStream::demux(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// Sends each group of this stream at each source member to a specific member of a destination
     /// cluster, with the [`MemberId`] key identifying the recipient for each group and using
     /// [`bincode`] to serialize/deserialize messages.
@@ -518,7 +527,10 @@ impl<
     R: Retries,
 > KeyedStream<K, V, Cluster<'a, L, Id, C>, B, O, R>
 {
-    #[deprecated = "use KeyedStream::send(..., TCP.fail_stop().bincode()) instead"]
+    #[deprecated(
+        since = "0.16.0",
+        note = "use KeyedStream::send(..., TCP.fail_stop().bincode()) instead"
+    )]
     /// "Moves" elements of this keyed stream from a cluster to a process by sending them over the
     /// network, using [`bincode`] to serialize/deserialize messages. The resulting [`KeyedStream`]
     /// has a compound key where the first element is the sender's [`MemberId`] and the second

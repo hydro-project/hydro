@@ -417,7 +417,7 @@ impl<'a, D: Deploy<'a>> DeployFlow<'a, D> {
     /// * Instantiates nodes as configured.
     /// * Compiles the corresponding DFIR into binaries for nodes as needed.
     /// * Connects up networking as needed.
-    #[must_use]
+    #[must_use = "holds the handles to the deployed processes, clusters, and externals"]
     pub fn deploy(mut self, env: &mut D::InstantiateEnv) -> DeployResult<'a, D> {
         let CompiledFlow {
             dfir,
@@ -571,7 +571,7 @@ impl<'a, D: Deploy<'a>> DeployResult<'a, D> {
             })
     }
 
-    #[deprecated(note = "use `connect` instead")]
+    #[deprecated(since = "0.15.0", note = "use `connect` instead")]
     pub async fn connect_bytes<M>(
         &self,
         port: ExternalBytesPort<M>,
@@ -582,7 +582,7 @@ impl<'a, D: Deploy<'a>> DeployResult<'a, D> {
         self.connect(port).await
     }
 
-    #[deprecated(note = "use `connect` instead")]
+    #[deprecated(since = "0.15.0", note = "use `connect` instead")]
     pub async fn connect_sink_bytes<M>(
         &self,
         port: ExternalBytesPort<M>,
@@ -608,7 +608,7 @@ impl<'a, D: Deploy<'a>> DeployResult<'a, D> {
             .await
     }
 
-    #[deprecated(note = "use `connect` instead")]
+    #[deprecated(since = "0.15.0", note = "use `connect` instead")]
     pub async fn connect_sink_bincode<T: Serialize + DeserializeOwned + 'static, Many>(
         &self,
         port: ExternalBincodeSink<T, Many>,
@@ -616,7 +616,7 @@ impl<'a, D: Deploy<'a>> DeployResult<'a, D> {
         self.connect(port).await
     }
 
-    #[deprecated(note = "use `connect` instead")]
+    #[deprecated(since = "0.15.0", note = "use `connect` instead")]
     pub async fn connect_source_bytes(
         &self,
         port: ExternalBytesPort,
@@ -624,7 +624,7 @@ impl<'a, D: Deploy<'a>> DeployResult<'a, D> {
         self.connect(port).await.0
     }
 
-    #[deprecated(note = "use `connect` instead")]
+    #[deprecated(since = "0.15.0", note = "use `connect` instead")]
     pub async fn connect_source_bincode<
         T: Serialize + DeserializeOwned + 'static,
         O: Ordering,

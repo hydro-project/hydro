@@ -456,7 +456,10 @@ pub trait Location<'a>: DynLocation {
         )
     }
 
-    #[deprecated(note = "use .source_cluster_membership_stream(...) instead")]
+    #[deprecated(
+        since = "0.17.0",
+        note = "use .source_cluster_membership_stream(...) instead"
+    )]
     /// Creates a stream of membership events for a cluster.
     ///
     /// This stream emits [`MembershipEvent::Joined`] when a cluster member joins
