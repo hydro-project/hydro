@@ -308,9 +308,7 @@ pub fn leader_election<'a, L: Clone + Debug + Serialize + DeserializeOwned>(
 
     p_to_proposers_i_am_leader_complete_cycle.complete(p_to_proposers_i_am_leader);
 
-    let p_to_acceptors_p1a = p_ballot
-        .clone()
-        .filter_if(p_trigger_election)
+    let p_to_acceptors_p1a = p_p1a(p_ballot.clone(), p_trigger_election)
         .all_ticks()
         .inspect(q!(|_| println!("Proposer leader expired, sending P1a")))
         .broadcast(acceptors, TCP.fail_stop().bincode(), nondet!(/** TODO */))
@@ -479,6 +477,34 @@ fn p_leader_heartbeat<'a>(
             .is_some(),
     );
     (p_to_proposers_i_am_leader, p_trigger_election)
+}
+
+// Proposer logic to pick the P1a to send in this tick, if any. A ballot's P1a is sent at most once:
+// an acceptor replies to every copy, and `collect_quorum_with_response` counts replies, not
+// acceptors, therefore the replies of a single acceptor to a repeated P1a could form a quorum.
+fn p_p1a<'a>(
+    p_ballot: Singleton<Ballot, Tick<Cluster<'a, Proposer>>, Bounded>,
+    p_trigger_election: Singleton<bool, Tick<Cluster<'a, Proposer>>, Bounded>,
+) -> Optional<Ballot, Tick<Cluster<'a, Proposer>>, Bounded> {
+    let tick = p_ballot.location().clone();
+    let (p_last_sent_complete_cycle, p_last_sent) =
+        tick.cycle_with_initial(tick.singleton(q!(None::<Ballot>)));
+
+    let p_p1a = p_ballot
+        .filter_if(p_trigger_election)
+        .zip(p_last_sent.clone())
+        .filter_map(q!(|(ballot, last_sent)| {
+            if last_sent.as_ref() == Some(&ballot) {
+                None
+            } else {
+                Some(ballot)
+            }
+        }));
+
+    p_last_sent_complete_cycle
+        .complete_next_tick(p_p1a.clone().map(q!(Some)).unwrap_or(p_last_sent));
+
+    p_p1a
 }
 
 #[expect(clippy::type_complexity, reason = "internal paxos code // TODO")]
@@ -944,9 +970,10 @@ pub fn acceptor_p2<'a, P: PaxosPayload, S: Clone>(
 
 #[cfg(test)]
 mod tests {
+    use hydro_lang::location::MemberId;
     use hydro_lang::prelude::*;
 
-    use super::index_payloads;
+    use super::{Ballot, Proposer, index_payloads, p_p1a};
 
     #[test]
     fn proposer_indexes_payloads() {
@@ -1010,5 +1037,42 @@ mod tests {
                 next_expected = next_slot + 1;
             }
         });
+    }
+
+    #[test]
+    fn proposer_sends_p1a_once_per_ballot() {
+        let mut flow = FlowBuilder::new();
+        let proposers: Cluster<'_, Proposer> = flow.cluster();
+        let tick = proposers.tick();
+
+        // Each input is an election trigger, carrying the proposer's ballot number at that time.
+        let (trigger_send, triggers) = proposers.sim_input::<u32, _, _>();
+        let triggers = triggers.batch(&tick, nondet!(/** test */));
+        let trigger_election = triggers.clone().first().is_some();
+        let ballot = triggers
+            .across_ticks(|s| s.max())
+            .unwrap_or(tick.singleton(q!(0)))
+            .map(q!(|num| Ballot {
+                num,
+                proposer_id: MemberId::from_raw_id(0),
+            }));
+
+        let out_recv = p_p1a(ballot, trigger_election)
+            .all_ticks()
+            .map(q!(|ballot| ballot.num))
+            .sim_cluster_output();
+
+        flow.sim()
+            .with_cluster_size(&proposers, 1)
+            .exhaustive(async || {
+                trigger_send.send(0, 0);
+                trigger_send.send(0, 0);
+                trigger_send.send(0, 1);
+                trigger_send.send(0, 1);
+
+                // Batching may skip ballot 0, but no ballot may be sent twice.
+                let sent: Vec<u32> = out_recv.collect(0).await;
+                assert!(sent == [0, 1] || sent == [1], "sent P1as for {sent:?}");
+            });
     }
 }
