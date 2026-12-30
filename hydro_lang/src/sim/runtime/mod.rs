@@ -133,7 +133,7 @@ macro_rules! __maybe_debug__ {
         // avoid mentioning the type in the const type (which would force
         // bound resolution and break the trick). We transmute back at the end.
 
-        #[expect(clippy::allow_attributes, reason = "macro codegen")]
+        #[allow(clippy::allow_attributes, reason = "macro codegen")]
         #[allow(dead_code, reason = "shadowing trick")]
         fn no_debug<T>(_: &T) -> Option<String> {
             None
@@ -149,7 +149,7 @@ macro_rules! __maybe_debug__ {
 
         struct __Wrap<T>(std::marker::PhantomData<T>);
 
-        #[expect(clippy::allow_attributes, reason = "macro codegen")]
+        #[allow(clippy::allow_attributes, reason = "macro codegen")]
         #[allow(dead_code, reason = "shadowing trick")]
         impl<T: std::fmt::Debug> __Wrap<T> {
             const MAYBE_DEBUG_FN: *const () = yes_debug::<T> as *const ();
