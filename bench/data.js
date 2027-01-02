@@ -1,6 +1,6 @@
 window.BENCHMARK_DATA = 
 {
-  "lastUpdate": 1798804575689,
+  "lastUpdate": 1798887462325,
   "repoUrl": "https://github.com/hydro-project/hydro",
   "entries": {
     "Benchmark": [
@@ -335252,6 +335252,232 @@ window.BENCHMARK_DATA =
             "name": "embedded/stream_client/tick_ack/embedded",
             "value": 37,
             "range": "± 1",
+            "unit": "ns/iter"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "name": "Shadaj Laddad",
+            "username": "shadaj",
+            "email": "shadaj@users.noreply.github.com"
+          },
+          "committer": {
+            "name": "GitHub",
+            "username": "web-flow",
+            "email": "noreply@github.com"
+          },
+          "id": "9c48da10c4d97838b4ae77eb0f2b4bc7e7c327a3",
+          "message": "fix: bump stageleft to 0.16.1 and update RunSync doctest error code for nightly [ci-full] (#3430) (#3436)\n\nFixes the two failures in the nightly CI run behind #3430.\n\n## Concurrent trybuild builds rebuilt `hydro_test` (nextest)\n\n`stageleft_tool` 0.16.0's `gen_final!` emitted `rerun-if-changed=src`.\nThe nightly run rewrites\n`.snap` files under `hydro_test/src/` after a prebuild, so every\nconcurrent final build found\n`hydro_test` stale and recompiled it into shared state. This caused\n\"unexpected recompilation\",\n\"memory map must have a non-zero length\" and colliding `StableCrateId`\nerrors.\n\n- Bump `stageleft` / `stageleft_tool` to 0.16.1, which watches only the\ninlined `.rs` files.\n- 0.16.1 also re-exports dev-dependencies in `__staged::__deps` gated on\nthe test-mode feature\n(`hydro___test`). In the generated trybuild manifest, a dependency that\nis both optional and a\ndev-dependency (`example_test`) was only given `dep/feature` entries\nunder `hydro___test`, so it\nwas never enabled and `pub use example_test;` failed to resolve.\n`create_trybuild` now also\n  adds `dep:<name>` for such optional dependencies.\n- 0.16.1 names `q!`'s hidden macro after the canonical source path\nrelative to\n`STAGELEFT_FINAL_CRATE_MANIFEST_DIR` / `CARGO_MANIFEST_DIR`. Under\ntrybuild, `CARGO_MANIFEST_DIR`\nis the generated crate under `target/`, so the name (which appears in\ncompile-fail `.stderr`\nsnapshots) embedded the machine's absolute path.\n`trybuild_compile_fail!` now sets\n`STAGELEFT_FINAL_CRATE_MANIFEST_DIR` to the test crate, keeping the\nnames\n(`__stageleft_quote_tests_compile_fail_..._rs_L_C`) identical to before.\n\n## `RunSync` compile_fail doctest (doctests)\n\nCurrent nightly reports calling `.run_sync()` on a pending-capable pull\nas `E0599` (unsatisfied\nmethod bounds) rather than `E0277`. Stable rustdoc does not check\n`compile_fail` error codes, so the\nannotation only affects nightly.\n\nCo-authored-by: Infinity 🤖 <infinity@hydro.run>",
+          "timestamp": "2026-12-29T22:28:39Z",
+          "url": "https://github.com/hydro-project/hydro/commit/9c48da10c4d97838b4ae77eb0f2b4bc7e7c327a3"
+        },
+        "date": 1798887462277,
+        "tool": "cargo",
+        "benches": [
+          {
+            "name": "arithmetic/dfir_rs/compiled",
+            "value": 259829,
+            "range": "± 3275",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/compiled_no_cheating",
+            "value": 2456883,
+            "range": "± 22190",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "arithmetic/dfir_rs/surface",
+            "value": 2457199,
+            "range": "± 7254",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/100/100/dfir",
+            "value": 3230,
+            "range": "± 132",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/3000/3000/dfir",
+            "value": 2540916,
+            "range": "± 107349",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30/30000/dfir",
+            "value": 282340,
+            "range": "± 12588",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "cross_join_multiset/30000/30/dfir",
+            "value": 268750,
+            "range": "± 19458",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_in/dfir_rs/surface",
+            "value": 30026573,
+            "range": "± 3735561",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fan_out/dfir_rs/surface",
+            "value": 2225638,
+            "range": "± 20003",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "fork_join/dfir_rs/surface",
+            "value": 13164988,
+            "range": "± 139512",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/compiled",
+            "value": 2448089,
+            "range": "± 30010",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "identity/dfir_rs/surface",
+            "value": 2338722,
+            "range": "± 12919",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "dfir_rs_diamond",
+            "value": 26686247,
+            "range": "± 138594",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/identity",
+            "value": 2461,
+            "range": "± 174",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/unique",
+            "value": 12108,
+            "range": "± 49",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/map",
+            "value": 2881,
+            "range": "± 17",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map",
+            "value": 2441,
+            "range": "± 32",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/flat_map2",
+            "value": 192138,
+            "range": "± 1024",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/join",
+            "value": 29821,
+            "range": "± 549",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/difference",
+            "value": 21860,
+            "range": "± 271",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/union",
+            "value": 8046,
+            "range": "± 48",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/tee",
+            "value": 3541,
+            "range": "± 27",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/fold",
+            "value": 1190,
+            "range": "± 9",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/sort",
+            "value": 39409,
+            "range": "± 158",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/crossjoin",
+            "value": 45196,
+            "range": "± 108",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/anti_join",
+            "value": 3959,
+            "range": "± 14",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/small",
+            "value": 5652,
+            "range": "± 30",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/next_tick/big",
+            "value": 12070,
+            "range": "± 116",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "micro/ops/group_by",
+            "value": 3472,
+            "range": "± 32",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "paxos_bench",
+            "value": 444640,
+            "range": "± 803.99",
+            "unit": "ops/s"
+          },
+          {
+            "name": "raft_bench",
+            "value": 1697516.8,
+            "range": "± 89140.05",
+            "unit": "ops/s"
+          },
+          {
+            "name": "embedded/stream_client/data/embedded",
+            "value": 48,
+            "range": "± 0",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_idle/embedded",
+            "value": 35,
+            "range": "± 1",
+            "unit": "ns/iter"
+          },
+          {
+            "name": "embedded/stream_client/tick_ack/embedded",
+            "value": 41,
+            "range": "± 0",
             "unit": "ns/iter"
           }
         ]
